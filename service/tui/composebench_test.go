@@ -35,11 +35,12 @@ func (f *fakeView) SubmitInput(line string) bool  { return true }
 func (f *fakeView) Interrupt() bool               { return true }
 
 // ── 斜杠命令的能力接口（注册表与分发在前端 slash.go）──
-func (f *fakeView) Shutdown()                       {}
-func (f *fakeView) NewConversation() bool           { return !f.denyNew }
-func (f *fakeView) ClearRecords() bool              { return !f.denyClear }
-func (f *fakeView) ListResumeItems() string         { return "[]" }
-func (f *fakeView) CheckoutSession(id string) error { return nil }
+func (f *fakeView) Shutdown()                        {}
+func (f *fakeView) NewConversation() bool            { return !f.denyNew }
+func (f *fakeView) ClearRecords() bool               { return !f.denyClear }
+func (f *fakeView) ListResumeItems() string          { return "[]" }
+func (f *fakeView) CheckoutSession(id string) error  { return nil }
+func (f *fakeView) StartGoal(objective string) error { return nil }
 
 // ── 首次启动配置页 ──
 func (f *fakeView) FirstStartupJSON() string { return `{"state":"ready"}` }

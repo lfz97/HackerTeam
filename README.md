@@ -7,7 +7,7 @@ HackerTeam 是面向授权安全测试的 **AI 终端助手**。工作围绕可�
 **主要特点：**
 - **独立二进制部署** — 单文件，无运行时依赖，Linux/macOS 开箱即用
 - **Operator 自执行** — 主 agent 直接持有 shell、读原始输出、构建攻击链，不做只转发任务的调度器
-- **状态栏附加** — 每次模型调用前把 `[STATUS]` / `[TODO]` / `[MEMORY]` / `[IN-FLIGHT]` 追加到请求尾部；状态随轮更新但不进会话历史，尾部追加保住前缀缓存
+- **状态栏附加** — 每次模型调用前把 `[STATUS]` / `[TODO]` / `[MEMORY]` / `[IN-FLIGHT]` / `[GOAL]` 追加到请求尾部；状态随轮更新但不进会话历史，尾部追加保住前缀缓存
 - **无状态 Worker 探针** — 同一套工具/模型的临时副本，一次只回答一个硬问题，带回证据与结论；批量枚举不是它的工作
 - **工作路由** — 机械 / 判断 / 混合三类；能预先写出完整命令序列的工作不进 agent
 - **可扩展 Skill 配置** — Operator 与 Worker 共享一个 Skill 目录，默认只带工具清单模板，知识由用户按需添加
@@ -103,6 +103,7 @@ service/engine/prompts/common/
 | `[TODO]` | Operator 的 todo_write 清单（同一份文本也推给 TUI 的 TodoBar） |
 | `[MEMORY]` | 按本轮对话检索到的相关长期记忆（最多 10 条） |
 | `[IN-FLIGHT]` | 已派发 Worker 任务的状态：运行中的耗时，刚结束的状态与距今时间 |
+| `[GOAL]` | 当前 active goal 的目标与状态（由 `/goal <objective>` 启动） |
 
 状态块只存在于当次请求副本，**不写入会话历史**，不会污染自动摘要与上下文压缩；Worker 只注入 `[STATUS]` 基础段。追加在尾部而不是头部，是为了让稳定前缀命中自动前缀缓存（实测尾部命中约 99%，放头部会归零）——这也是关闭框架 system 前置重排（`openai.WithOptimizeForCache(false)`）的原因。
 
@@ -269,13 +270,14 @@ Operator 与 Worker 挂载同一套执行工具，并共享同一个 LocalExec �
 | **Skills** | 知识注入 | 按需加载 SKILL.md，内容随工具结果返回，不常驻系统提示词 |
 | **MCP** | 配置声明的工具 | 安装的 MCP server 工具，实例共享 |
 
-Operator 另外挂载三组状态与调度工具，Worker 一个都没有：
+Operator 另外挂载四组状态、调度与目标工具，Worker 一个都没有：
 
 | 工具 | 功能 |
 |------|------|
 | `todo_write` | 维护跨轮任务计划（Worker 没有 todo） |
 | memory 工具 | `memory_search` / `memory_load` / `memory_update` 等长期记忆读写 |
 | taskrun 工具 | `start_task_run` / `list_task_runs` / `get_task_run` / `wait_task_run` / `read_task_run_transcript` / `cancel_task_run` |
+| goal 工具 | `get_goal` / `create_goal` / `update_goal`，维护会话级完成定义（`/goal <objective>` 启动） |
 
 Worker 只回答一个硬问题：没有跨轮记忆、不能派活、不能向用户提问。需要历史上下文的判断、交互式会话和跨轮推进都由 Operator 自己承担。
 
@@ -415,6 +417,7 @@ MCP 两个列表的字段说明：
 |------|------|
 | `/new` | 开始新会话并清屏（会话上下文与屏幕记录一并重置） |
 | `/clear` | 清屏（只清屏幕记录，会话上下文保留） |
+| `/goal <objective>` | 为当前会话启动目标模式；目标未完成前 Operator 不会以普通总结结束 |
 | `/resume` | 恢复历史会话（弹框选择） |
 | `/exit` | 退出 |
 | `ESC` | 中断当前回合 |

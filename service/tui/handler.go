@@ -52,12 +52,22 @@ func (t *TUI) mainKeyHandler(m tea.KeyPressMsg, input string) (tea.Model, tea.Cm
 		}
 
 		//处理斜杠指令
-		cmd, handled := t.dispatchSlash(text)
-		if handled {
-			t.ta.Reset()
+		res := t.dispatchSlash(text)
+		if res.handled {
+			// 命令可以带一段要提交的 prompt（/goal <objective>）。提交失败时
+			// 保留 objective 而不是丢掉；命令本身已经执行成功。
+			if res.prompt != "" {
+				if !t.submitInput(res.prompt) {
+					t.ta.SetValue(res.prompt)
+				} else {
+					t.ta.Reset()
+				}
+			} else if !res.keepInput {
+				t.ta.Reset()
+			}
 			t.vp.GotoBottom()
 			t.recalcComponentSize()
-			return t, cmd
+			return t, res.cmd
 		}
 		if t.submitInput(text) {
 			t.ta.Reset()

@@ -8,7 +8,11 @@ package tui
 // 下面的用例把它钉住：清单必须随输入实时重算，且失去斜杠前缀自动收起。
 
 import (
+	"errors"
+	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 // recordingView 在 fakeView（composebench_test.go）之上加调用记录，用来断言
@@ -17,6 +21,8 @@ type recordingView struct {
 	fakeView
 	shutdown, newConv, clear int
 	submitted                string
+	goalObjective            string
+	goalErr                  error
 }
 
 func (r *recordingView) Shutdown()             { r.shutdown++ }
@@ -25,6 +31,16 @@ func (r *recordingView) ClearRecords() bool    { r.clear++; return true }
 func (r *recordingView) SubmitInput(line string) bool {
 	r.submitted = line
 	return true
+}
+func (r *recordingView) StartGoal(objective string) error {
+	r.goalObjective = objective
+	if r.goalErr != nil {
+		return r.goalErr
+	}
+	if strings.TrimSpace(objective) == "" {
+		return errors.New("goal objective is required")
+	}
+	return nil
 }
 
 // newSlashTestTUI 组一个够跑按键路径的最小 TUI：width/height 留 0，
@@ -72,6 +88,7 @@ func TestSlashPopupVisibilityIsDerived(t *testing.T) {
 		{"/re", true, 1, "/resume"},                           //前缀过滤
 		{"/n", true, 1, "/new"},
 		{"/c", true, 1, "/clear"},
+		{"/g", true, 1, "/goal"},
 		{"/e", true, 1, "/exit"},
 		{"/zzz", false, 0, ""},     //无匹配 → 收起
 		{"hello", false, 0, ""},    //普通聊天 → 收起（且不触发过滤）
@@ -138,8 +155,8 @@ func TestSlashPopupEmptyListGuards(t *testing.T) {
 func TestDispatchSlash(t *testing.T) {
 	tt, e := newSlashTestTUI()
 
-	if cmd, handled := tt.dispatchSlash("/new"); !handled || cmd != nil {
-		t.Errorf("/new handled=%v cmd=%v, want true/nil", handled, cmd)
+	if res := tt.dispatchSlash("/new"); !res.handled || res.cmd != nil {
+		t.Errorf("/new handled=%v cmd=%v, want true/nil", res.handled, res.cmd)
 	}
 	if e.newConv != 1 {
 		t.Errorf("NewConversation calls=%d, want 1", e.newConv)
@@ -148,34 +165,84 @@ func TestDispatchSlash(t *testing.T) {
 		t.Errorf("ClearRecords calls after /new=%d, want 1 (TUI orchestrates clear)", e.clear)
 	}
 
-	if cmd, handled := tt.dispatchSlash("/clear"); !handled || cmd != nil {
-		t.Errorf("/clear handled=%v cmd=%v, want true/nil", handled, cmd)
+	if res := tt.dispatchSlash("/clear"); !res.handled || res.cmd != nil {
+		t.Errorf("/clear handled=%v cmd=%v, want true/nil", res.handled, res.cmd)
 	}
 	if e.clear != 2 {
 		t.Errorf("ClearRecords calls=%d, want 2", e.clear)
 	}
 
 	///resume 无候选（fakeView 的 ListResumeItems 返回 "[]"）时不开弹框
-	if cmd, handled := tt.dispatchSlash("/resume"); !handled || cmd != nil {
-		t.Errorf("/resume handled=%v cmd=%v, want true/nil", handled, cmd)
+	if res := tt.dispatchSlash("/resume"); !res.handled || res.cmd != nil {
+		t.Errorf("/resume handled=%v cmd=%v, want true/nil", res.handled, res.cmd)
 	}
 	if tt.resume.isVisible() {
 		t.Error("/resume with empty candidate list should not open the dialog")
 	}
 
-	if cmd, handled := tt.dispatchSlash("/exit"); !handled || cmd == nil {
-		t.Errorf("/exit handled=%v cmd=%v, want true/non-nil(tea.Quit)", handled, cmd)
+	if res := tt.dispatchSlash("/exit"); !res.handled || res.cmd == nil {
+		t.Errorf("/exit handled=%v cmd=%v, want true/non-nil(tea.Quit)", res.handled, res.cmd)
 	}
 	if e.shutdown != 1 {
 		t.Errorf("Shutdown calls=%d, want 1", e.shutdown)
 	}
 
+	// /goal 一段式：objective 作为 prompt 返回，由 handler 走正常 submitInput。
+	res := tt.dispatchSlash("/goal investigate 10.0.0.1")
+	if !res.handled || res.prompt != "investigate 10.0.0.1" {
+		t.Errorf("/goal handled=%v prompt=%q, want true/objective", res.handled, res.prompt)
+	}
+	if e.goalObjective != "investigate 10.0.0.1" {
+		t.Errorf("StartGoal objective=%q, want %q", e.goalObjective, "investigate 10.0.0.1")
+	}
+
+	// 空 objective 仍算命令（不能泄漏成普通输入），但没有 prompt 可提交；
+	// 保留输入便于用户补全 objective。
+	res = tt.dispatchSlash("/goal")
+	if !res.handled || res.prompt != "" || !res.keepInput {
+		t.Errorf("/goal(empty) handled=%v prompt=%q keep=%v, want true/empty/true",
+			res.handled, res.prompt, res.keepInput)
+	}
+
 	//未登记的输入必须 handled=false，由调用方按普通输入兜底提交给引擎。
 	//绝不能因为"以 / 开头"就当命令吞掉。
-	for _, in := range []string{"/bogus", "/resumeX", "/new2", "hello", "/", ""} {
-		if _, handled := tt.dispatchSlash(in); handled {
+	for _, in := range []string{"/bogus", "/resumeX", "/new2", "/goalkeeper", "hello", "/", ""} {
+		if res := tt.dispatchSlash(in); res.handled {
 			t.Errorf("dispatchSlash(%q) handled=true, want false", in)
 		}
+	}
+}
+
+func TestKeyHandlerGoalStartsAndSubmitsObjective(t *testing.T) {
+	tt, e := newSlashTestTUI()
+	tt.ta.SetValue("/goal investigate 10.0.0.1")
+
+	m, _ := tt.keyMsgHandler(specialKey(tea.KeyEnter))
+	tt = m.(*TUI)
+
+	if e.goalObjective != "investigate 10.0.0.1" {
+		t.Fatalf("StartGoal objective=%q, want %q", e.goalObjective, "investigate 10.0.0.1")
+	}
+	if e.submitted != "investigate 10.0.0.1" {
+		t.Fatalf("submitted=%q, want objective", e.submitted)
+	}
+	if got := tt.ta.Value(); got != "" {
+		t.Fatalf("textarea=%q, want empty after submit", got)
+	}
+}
+
+func TestKeyHandlerGoalEmptyKeepsCommandInput(t *testing.T) {
+	tt, e := newSlashTestTUI()
+	tt.ta.SetValue("/goal")
+
+	m, _ := tt.keyMsgHandler(specialKey(tea.KeyEnter))
+	tt = m.(*TUI)
+
+	if e.submitted != "" {
+		t.Fatalf("empty /goal must not submit, got %q", e.submitted)
+	}
+	if got := tt.ta.Value(); got != "/goal" {
+		t.Fatalf("textarea=%q, want /goal kept for completion", got)
 	}
 }
 
@@ -195,7 +262,7 @@ func TestSlashRegistryCoversDispatch(t *testing.T) {
 		if sc.desc == "" {
 			t.Errorf("registry entry %q has empty desc（浮层会是空白行）", sc.cmd)
 		}
-		if _, handled := tt.dispatchSlash(sc.cmd); !handled {
+		if res := tt.dispatchSlash(sc.cmd); !res.handled {
 			t.Errorf("registry entry %q not handled by dispatchSlash", sc.cmd)
 		}
 	}

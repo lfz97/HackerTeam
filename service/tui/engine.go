@@ -23,11 +23,12 @@ type EngineView interface {
 	SubmitInput(line string) bool
 	Interrupt() bool
 	// ── 斜杠命令的能力接口（命令注册表与分发都在前端 slash.go）──
-	Shutdown()                       // /exit：释放 runner/MCP/localexec，前端随后自行退出
-	NewConversation() bool           // /new：running 时拒绝（false）
-	ClearRecords() bool              // /clear：running 时拒绝（false）
-	ListResumeItems() string         // /resume 候选 JSON（"[]"=无可恢复，引擎已附提示）
-	CheckoutSession(id string) error // 提交弹框选择；失败弹框保持可重选
+	Shutdown()                        // /exit：释放 runner/MCP/localexec，前端随后自行退出
+	NewConversation() bool            // /new：running 时拒绝（false）
+	ClearRecords() bool               // /clear：running 时拒绝（false）
+	ListResumeItems() string          // /resume 候选 JSON（"[]"=无可恢复，引擎已附提示）
+	CheckoutSession(id string) error  // 提交弹框选择；失败弹框保持可重选
+	StartGoal(objective string) error // /goal：写入当前 session 的 active goal；running 时拒绝
 	// ── 首次启动配置页 ──
 	FirstStartupJSON() string                             // 启动状态拉取（booting/config/ready，见 engine.BootXxx）
 	ApplyFirstStartupConfig(vals map[string]string) error // 提交模型配置；失败页面保持可重填

@@ -8,6 +8,7 @@ import (
 	"HackerTeam/service/engine/models"
 	functionTools "HackerTeam/service/engine/tools/functions"
 
+	goalext "trpc.group/trpc-go/trpc-agent-go/agent/extension/goal"
 	"trpc.group/trpc-go/trpc-agent-go/agent/llmagent"
 	"trpc.group/trpc-go/trpc-agent-go/model"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
@@ -23,8 +24,9 @@ var (
 // agentSpec 是一次 agent 装配里"有差异"的部分。
 //
 // Operator 与 Worker 共用同一套模型参数、内置工具、执行工具集、技能库和上下文
-// 压缩策略——差别只有提示词、额外工具、以及是否向 TUI 推状态。它们是同一份实现
-// 的两个实例，不是两套代码：给 Operator 加工具或改压缩参数，Worker 自动同步。
+// 压缩策略——差别只有提示词、额外工具、是否安装 goal 扩展，以及是否向 TUI 推状态。
+// 它们是同一份实现的两个实例，不是两套代码：给 Operator 加工具或改压缩参数，
+// Worker 自动同步。
 type agentSpec struct {
 	name        agentName
 	promptPath  string
@@ -40,6 +42,7 @@ type agentSpec struct {
 	withTodo   bool
 	withMemory bool
 	withFlight bool
+	withGoal   bool // Goal 只属于 Operator：它是 engagement 的完成定义，Worker 不持有
 
 	preloadMemory int  // >0 时预加载记忆（仅 Operator）
 	summaryToUser bool // 摘要注入 user message，避免与 system prompt 里的 SOP 争优先级
@@ -94,6 +97,16 @@ func (e *Engine) buildAgent(spec agentSpec) (*llmagent.LLMAgent, error) {
 			llmagent.WithSkillsLoadedContentInToolResults(true),
 		)
 	}
+	if spec.withGoal {
+		// Goal 的静态说明已经写进 operator.md；关闭扩展的 guidance 注入，
+		// 避免每次 BeforeModel 在 system 前部插一条动态消息破坏前缀缓存。
+		opts = append(opts, llmagent.WithExtensions(
+			goalext.New(
+				goalext.WithGuidance(false),
+				goalext.WithMaxRetries(3),
+			),
+		))
+	}
 	opts = append(opts, (*e).beforeModelStatus(spec))
 	return setAgent(spec.name, (*(*e).Config_p).Model, opts)
 }
@@ -117,6 +130,7 @@ func (e *Engine) initOperator() (*llmagent.LLMAgent, error) {
 		withTodo:      true,
 		withMemory:    true,
 		withFlight:    true,
+		withGoal:      true,
 		preloadMemory: 10,
 	})
 }

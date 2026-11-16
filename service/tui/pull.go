@@ -97,7 +97,7 @@ func (t *TUI) pullOnce(w int) (frameMsg, bool) {
 		st.pending = true
 	}
 	// 终态出现也要重组一次（fatal 不 bump 版本，必须显式触发）。
-	if rs.Fatal != nil && rs.Fatal != st.lastFatal {
+	if rs.Fatal != nil && (st.lastFatal == nil || *rs.Fatal != *st.lastFatal) {
 		st.lastFatal = rs.Fatal
 		st.pending = true
 	}

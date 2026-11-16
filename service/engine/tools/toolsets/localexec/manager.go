@@ -89,12 +89,14 @@ func (m *Manager) startCmdWithPipe(id string) error {
 		job.endedAt = time.Now()
 		job.pid = 0
 		if err != nil {
-			job.status = StatusFailed
+			if job.status != StatusKilled {
+				job.status = StatusFailed
+			}
 			job.errStr = err.Error()
 			if exitErr, ok := err.(*exec.ExitError); ok {
 				job.exitCode = exitErr.ExitCode()
 			}
-		} else {
+		} else if job.status != StatusKilled {
 			job.status = StatusDone
 			job.exitCode = 0
 		}
@@ -152,12 +154,14 @@ func (m *Manager) startCmdWithPty(id string) error {
 		job.endedAt = time.Now()
 		job.pid = 0 // 进程已结束，PID无效
 		if err != nil {
-			job.status = StatusFailed
+			if job.status != StatusKilled {
+				job.status = StatusFailed
+			}
 			job.errStr = err.Error()
 			if exitErr, ok := err.(*exec.ExitError); ok {
 				job.exitCode = exitErr.ExitCode()
 			}
-		} else {
+		} else if job.status != StatusKilled {
 			job.status = StatusDone
 			job.exitCode = 0
 		}
@@ -166,12 +170,7 @@ func (m *Manager) startCmdWithPty(id string) error {
 	return nil
 }
 
-// Status 返回某任务状态
-func (m *Manager) Status(id string) StatusInfo {
-	job := m.get(id)
-	if job == nil {
-		return StatusInfo{ID: id, Status: "not-found"}
-	}
+func statusSnapshot(job *Job) StatusInfo {
 	job.mu.Lock()
 	defer job.mu.Unlock()
 	return StatusInfo{
@@ -187,13 +186,27 @@ func (m *Manager) Status(id string) StatusInfo {
 	}
 }
 
+// Status 返回某任务状态
+func (m *Manager) Status(id string) StatusInfo {
+	job := m.get(id)
+	if job == nil {
+		return StatusInfo{ID: id, Status: "not-found"}
+	}
+	return statusSnapshot(job)
+}
+
 // StatusAll 返回全部任务的状态
 func (m *Manager) StatusAll() []StatusInfo {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-	res := make([]StatusInfo, 0, len(m.jobs))
-	for _, j := range m.jobs {
-		res = append(res, m.Status(j.ID))
+	jobs := make([]*Job, 0, len(m.jobs))
+	for _, job := range m.jobs {
+		jobs = append(jobs, job)
+	}
+	m.mu.RUnlock()
+
+	res := make([]StatusInfo, 0, len(jobs))
+	for _, job := range jobs {
+		res = append(res, statusSnapshot(job))
 	}
 	return res
 }

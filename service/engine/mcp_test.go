@@ -152,7 +152,8 @@ func TestDiffSameNameMeansReuseOnly(t *testing.T) {
 // loadMCPFromConfig：只构建 enabled 条目、name 透传、未命名给默认名。
 // 新造实例是惰性的，这里不会真正建连。
 func TestLoadMCPFromConfig(t *testing.T) {
-	e := &Engine{Config_p: &config.Config{
+	e := &Engine{}
+	e.config.replace(&config.Config{
 		HttpMcp: []config.HttpMCP{
 			{Name: "http1", Enabled: true, Type: config.Streamable_HTTP, Endpoint: "http://x"},
 			{Name: "off", Enabled: false, Type: config.Streamable_HTTP, Endpoint: "http://z"},
@@ -161,7 +162,7 @@ func TestLoadMCPFromConfig(t *testing.T) {
 		StdinMcp: []config.StdinMCP{
 			{Name: "stdio1", Enabled: true, Command: "npx", Args: []string{"-y", "mcp"}},
 		},
-	}}
+	})
 
 	latest := e.loadMCPFromConfig()
 

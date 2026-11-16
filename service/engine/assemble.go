@@ -10,6 +10,7 @@ import (
 	"HackerTeam/service/engine/session"
 	functionTools "HackerTeam/service/engine/tools/functions"
 	"HackerTeam/service/engine/tools/toolsets/localexec"
+	"context"
 	"fmt"
 	"os"
 	"os/user"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	framesession "trpc.group/trpc-go/trpc-agent-go/session"
+	"trpc.group/trpc-go/trpc-agent-go/session/summary"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
@@ -28,18 +30,30 @@ func (e *Engine) assembleConfig() error {
 	if err != nil {
 		return fmt.Errorf("failed to load config file: %w", err)
 	}
-	e.Config_p = cfg
+	e.config.replace(cfg)
 	return nil
+}
+
+// summarizerResolver 每次摘要判定/生成时按当前配置代际构造摘要器：
+// reload 热重载后无需重建 SessionService 即可切到新一代 config.Model。
+func (e *Engine) summarizerResolver() func(context.Context, *framesession.Session) (summary.SessionSummarizer, error) {
+	return func(context.Context, *framesession.Session) (summary.SessionSummarizer, error) {
+		return session.NewSummarizer(e.config.snapshot().Model, e), nil
+	}
 }
 
 // buildSessionService 构建会话服务：默认 SQLite 持久化（<CWD>/.HackerTeam/session.db）。
 // 会话按工作目录归属：同 CWD 的多实例共享同一 db（WAL 等参数支撑并发读写），不同 CWD 各自独立。
 // 创建失败降级为内存服务（不阻断启动）：目录不存在则建目录重试一次，其余原因直接降级。
 // "路径不存在"用 os.Stat 判定而非解析驱动错误：go-sqlite3 的 CantOpen 不保证 errors.Is 到 fs.ErrNotExist。
+//
+// 摘要器注入动态外壳：模型配置在每次摘要时从 config 现取，
+// reload 热重载后无需重建 SessionService。
 func (e *Engine) buildSessionService() framesession.Service {
 	dbPath := filepath.Join(e.CWD, hackerTeamConfigFolder, sessionDBFileName)
+	summarizer := summary.NewDynamicSummarizer(e.summarizerResolver())
 
-	svc, err := session.NewSQLiteSessionService(dbPath, e.Config_p.Model, e)
+	svc, err := session.NewSQLiteSessionService(dbPath, summarizer)
 	if err == nil {
 		return svc
 	}
@@ -48,9 +62,9 @@ func (e *Engine) buildSessionService() framesession.Service {
 		if mkErr := os.MkdirAll(filepath.Dir(dbPath), os.ModePerm); mkErr != nil {
 			e.setNotice(NoticeWarning, fmt.Sprintf(
 				"sqlite session db directory create failed (%v), fallback to in-memory session service", mkErr))
-			return session.NewMemorySessionService(e.Config_p.Model, e)
+			return session.NewMemorySessionService(summarizer)
 		}
-		svc, err = session.NewSQLiteSessionService(dbPath, e.Config_p.Model, e)
+		svc, err = session.NewSQLiteSessionService(dbPath, summarizer)
 		if err == nil {
 			return svc
 		}
@@ -58,7 +72,7 @@ func (e *Engine) buildSessionService() framesession.Service {
 
 	e.setNotice(NoticeWarning, fmt.Sprintf(
 		"sqlite session service failed (%v), fallback to in-memory session service", err))
-	return session.NewMemorySessionService(e.Config_p.Model, e)
+	return session.NewMemorySessionService(summarizer)
 }
 
 // buildMemoryService 构建 sqlite 记忆服务（⑨）。

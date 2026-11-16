@@ -46,7 +46,7 @@ func (e *Engine) newRunner() error {
 	}
 	(*e).AgentRunner_p = &Agentrunner{
 		Runner: mr,
-		Stream: (*(*e).Config_p).Model.Stream,
+		Stream: e.config.snapshot().Model.Stream,
 	}
 
 	// agent 级后台任务：Operator 用它派 Worker，每个 Worker 跑在自己的 child session 里。
@@ -71,7 +71,7 @@ func (e *Engine) newRunner() error {
 // Worker 一起重建。
 //
 // Worker 在这里（主 goroutine）构造后原子发布：taskrun 的 worker 工厂只做一次原子读，
-// 所以 worker 的构造不会和 Config_p / mcpToolsets 的写入并发。
+// 所以 worker 的构造不会和配置发布 / mcpToolsets 的写入并发。
 func (e *Engine) reload() error {
 	e.LoadConfig()           //加载配置文件（agent工厂每次重建技能和提示词）
 	e.refreshMCPFromConfig() //刷新MCP工具集：增量对齐——同名复用，运行中的stdio子进程/连接不重启
@@ -100,9 +100,10 @@ func (e *Engine) skillRepository() (*skill.FSRepository, error) {
 // 全部新建但惰性未连接（首次 Tools() 才连接），未配置 Name 的 server
 // 分配默认名，避免工具前缀冲突。
 func (e *Engine) loadMCPFromConfig() []tool.ToolSet {
+	cfg := e.config.snapshot()
 	latestmcps := []tool.ToolSet{}
 	idx := 0
-	for _, mcpConfig := range (*(*e).Config_p).HttpMcp {
+	for _, mcpConfig := range cfg.HttpMcp {
 		if mcpConfig.Enabled == true {
 			if mcpConfig.Name == "" {
 				mcpConfig.Name = fmt.Sprintf("mcp_%d", idx)
@@ -111,7 +112,7 @@ func (e *Engine) loadMCPFromConfig() []tool.ToolSet {
 			idx++
 		}
 	}
-	for _, stdinMcpConfig := range (*(*e).Config_p).StdinMcp {
+	for _, stdinMcpConfig := range cfg.StdinMcp {
 		if stdinMcpConfig.Enabled == true {
 			if stdinMcpConfig.Name == "" {
 				stdinMcpConfig.Name = fmt.Sprintf("mcp_%d", idx)
@@ -192,5 +193,5 @@ func (e *Engine) LoadConfig() {
 		(*e).setNotice(NoticeWarning, fmt.Sprintf("config reload failed, using previous config: %v", err))
 		return
 	}
-	(*e).Config_p = c
+	(*e).config.replace(c)
 }

@@ -102,7 +102,7 @@ func (e *Engine) retrySleep(d time.Duration) bool {
 func (e *Engine) agentRunOnce(Ctx context.Context, userPrompt string, reqID string) *AgentError {
 	eventChan, err := (*(*e).AgentRunner_p).Runner.Run(
 		Ctx,
-		(*(*e).Config_p).User.UserID,
+		e.config.snapshot().User.UserID,
 		(*e).SessionId,
 		model.Message{
 			Role:    model.RoleUser,

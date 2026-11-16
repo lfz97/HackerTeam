@@ -22,9 +22,9 @@ func newAgentTopologyEngine() *Engine {
 	}
 	e := &Engine{
 		Agentname:   "HackerTeam",
-		Config_p:    &config.Config{Model: m},
 		execToolSet: localexec.LocalExec(),
 	}
+	e.config.replace(&config.Config{Model: m})
 	taskTools := taskrun.NewTools(nil) // 只验装配，不执行
 	e.taskTools = &taskTools
 	return e

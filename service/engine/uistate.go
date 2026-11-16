@@ -142,9 +142,10 @@ func wireMsg(typ string, m model.Message) string {
 // emitChoice 把框架 Response choice 透传序列化进消息日志，增量/完整靠 type 字段区分，
 // 怎么渲染是 UI 的事。ShowReasoning=false 时剥掉 reasoning_content；空增量/空定稿不入日志。
 func (e *Engine) emitChoice(choice model.Choice, isPartial bool) {
+	showReasoning := e.config.snapshot().Model.ShowReasoning
 	if (*(*e).AgentRunner_p).Stream {
 		d := choice.Delta
-		if !(*(*e).Config_p).Model.ShowReasoning {
+		if !showReasoning {
 			d.ReasoningContent = ""
 		}
 		if d.Content != "" || d.ReasoningContent != "" || len(d.ToolCalls) != 0 || d.Role == "tool" {
@@ -153,7 +154,7 @@ func (e *Engine) emitChoice(choice model.Choice, isPartial bool) {
 	}
 	if !isPartial {
 		m := choice.Message
-		if !(*(*e).Config_p).Model.ShowReasoning {
+		if !showReasoning {
 			m.ReasoningContent = ""
 		}
 		if strings.TrimSpace(m.Content) != "" || len(m.ToolCalls) != 0 || m.Role == "tool" {
@@ -276,7 +277,7 @@ func (e *Engine) setBootState(state string, fields map[string]string) {
 // templateModelFields 快照模板 model 块为配置页预填值（纯函数）。
 // 在进入 config 态前调用并经 setBootState 定格；键集与 engineCore.go 的
 // modelFormKeys（提交侧白名单）成对，增删字段需两处同步。
-// Config_p 此刻只在引擎 goroutine 上读写，无需加锁。
+// 配置通过 configStore 发布快照，调用方按值接收 model 配置。
 func templateModelFields(m config.Model) map[string]string {
 	return map[string]string{
 		"model":   m.Model,

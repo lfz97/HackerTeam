@@ -49,7 +49,7 @@ type agentSpec struct {
 }
 
 // buildAgent 装配 Operator 与 Worker 的唯一入口。
-func (e *Engine) buildAgent(spec agentSpec) (*llmagent.LLMAgent, error) {
+func (e *Engine) buildAgent(spec agentSpec, modelConfig config.Model) (*llmagent.LLMAgent, error) {
 	prompt := e.assemblePrompt(spec.promptPath)
 
 	tools := make([]tool.Tool, 0, len((*e).builtinTools)+len(spec.extraTools))
@@ -65,9 +65,9 @@ func (e *Engine) buildAgent(spec agentSpec) (*llmagent.LLMAgent, error) {
 
 	opts := []llmagent.Option{
 		llmagent.WithGenerationConfig(model.GenerationConfig{
-			MaxTokens:       &(*(*e).Config_p).Model.MaxTokens, // 最大生成 token 数，来自配置 maxtokens 字段
-			ReasoningEffort: (*(*e).Config_p).Model.ReasoningEffortPtr(),
-			Stream:          (*(*e).Config_p).Model.Stream,
+			MaxTokens:       &modelConfig.MaxTokens, // 最大生成 token 数，来自配置 maxtokens 字段
+			ReasoningEffort: modelConfig.ReasoningEffortPtr(),
+			Stream:          modelConfig.Stream,
 		}),
 		llmagent.WithTools(tools),
 		llmagent.WithToolSets(toolsets),         // 共享 localexec + 配置文件声明的 MCP 工具集
@@ -108,7 +108,7 @@ func (e *Engine) buildAgent(spec agentSpec) (*llmagent.LLMAgent, error) {
 		))
 	}
 	opts = append(opts, (*e).beforeModelStatus(spec))
-	return setAgent(spec.name, (*(*e).Config_p).Model, opts)
+	return setAgent(spec.name, modelConfig, opts)
 }
 
 // initOperator 装配主 agent：与用户对话、自己执行、按需派 Worker。
@@ -132,7 +132,7 @@ func (e *Engine) initOperator() (*llmagent.LLMAgent, error) {
 		withFlight:    true,
 		withGoal:      true,
 		preloadMemory: 10,
-	})
+	}, e.config.snapshot().Model)
 }
 
 // initWorker 装配一次性助手：同一套工具、同一份技能库、同一个模型，
@@ -143,7 +143,7 @@ func (e *Engine) initWorker() (*llmagent.LLMAgent, error) {
 		promptPath:    "prompts/agents/worker.md",
 		description:   "Worker — stateless execution assistant. Give it one self-contained task; it executes with the shared tools and returns a report path plus a verdict. No memory, no delegation, no follow-up questions.",
 		summaryToUser: true,
-	})
+	}, e.config.snapshot().Model)
 }
 
 // setAgent 根据 APIType 创建对应模型的 agent（无状态，包级函数）。

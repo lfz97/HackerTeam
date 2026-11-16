@@ -113,7 +113,7 @@ func (f *fakeManagedRunner) sentMessages() []string {
 
 func newDirectSubmitEngine(fake *fakeManagedRunner) *Engine {
 	e := GetEngineService("test") // retry 等策略字段就位
-	e.Config_p = &config.Config{}
+	e.config.replace(&config.Config{})
 	e.AgentRunner_p = &Agentrunner{Runner: fake}
 	return e
 }

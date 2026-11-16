@@ -17,7 +17,7 @@ import (
 func newGoalTestEngine(t *testing.T) *Engine {
 	t.Helper()
 	e := GetEngineService("HackerTeam")
-	e.Config_p = &config.Config{User: config.User{UserID: "user"}}
+	e.config.replace(&config.Config{User: config.User{UserID: "user"}})
 	e.SessionId = "session"
 	e.SessionService_p = inmemory.NewSessionService()
 	t.Cleanup(func() {
@@ -32,7 +32,7 @@ func readGoal(t *testing.T, e *Engine) (*goalext.Goal, bool) {
 	t.Helper()
 	sess, err := e.SessionService_p.GetSession(context.Background(), session.Key{
 		AppName:   e.Agentname,
-		UserID:    e.Config_p.User.UserID,
+		UserID:    e.config.snapshot().User.UserID,
 		SessionID: e.SessionId,
 	})
 	if err != nil {
@@ -108,7 +108,7 @@ func TestStartGoalRejectsEmptyObjectiveAndRunningTurn(t *testing.T) {
 
 func TestStartGoalRequiresSessionService(t *testing.T) {
 	e := GetEngineService("HackerTeam")
-	e.Config_p = &config.Config{User: config.User{UserID: "user"}}
+	e.config.replace(&config.Config{User: config.User{UserID: "user"}})
 	e.SessionId = "session"
 
 	if err := e.StartGoal("investigate"); err == nil {

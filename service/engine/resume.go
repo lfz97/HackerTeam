@@ -57,7 +57,7 @@ func (e *Engine) CheckoutSession(id string) error {
 func (e *Engine) listResumeItems() ([]ResumeItem, error) {
 	sessions, err := (*e).SessionService_p.ListSessions(
 		context.Background(),
-		session.UserKey{AppName: (*e).Agentname, UserID: (*(*e).Config_p).User.UserID},
+		session.UserKey{AppName: (*e).Agentname, UserID: e.config.snapshot().User.UserID},
 	)
 	if err != nil {
 		return nil, err
@@ -124,7 +124,7 @@ func firstUserText(s *session.Session) string {
 func (e *Engine) switchSession(id string) error {
 	sess, err := (*e).SessionService_p.GetSession(
 		context.Background(),
-		session.Key{AppName: (*e).Agentname, UserID: (*(*e).Config_p).User.UserID, SessionID: id},
+		session.Key{AppName: (*e).Agentname, UserID: e.config.snapshot().User.UserID, SessionID: id},
 	)
 	if err != nil {
 		return err

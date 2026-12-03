@@ -258,6 +258,16 @@ description: >-
 
 > **平台说明**：PTY 在 Linux/macOS 上完整可用。Windows 原生不支持 PTY，LocalExec 会自动降级为普通管道（pipe），此时 `ssh`、`sudo`、`msfconsole` 等交互式工具无法正常工作，且 AI 操控 PowerShell 的失败率显著偏高。**使用 HackerTeam 请务必在 Linux/macOS 或 WSL 中运行。**
 
+### view — 本地图片读取（Operator 专属，需开启 `model.vision`）
+
+多模态模型按路径读取本地图片，一次调用一张（多张图就多次调用）：
+
+- **按内容识别格式**（魔数探测，后缀不参与判断）：png / jpeg / webp / gif（取首帧）；
+- **硬上限 + 自动压缩**：原始文件 ≤32MB；长边缩到 ≤2000、重编码 JPEG q80，压到 base64 ≤2MB 为止（仍超就继续缩尺寸）；
+- **图片走 steer 队列**：工具结果只含路径与压缩说明，图片本身作为一条 user 消息送回**同一轮对话**（框架在本轮工具结果落盘后、下一次模型请求前插入），不新起回合；每轮最多 8 张，投递失败会明确告知模型"没看到图"。
+
+仅多模态模型开启 `vision: true`；Worker 不注册此工具。
+
 ### 工具集
 
 Operator 与 Worker 挂载同一套执行工具，并共享同一个 LocalExec 作业表：
@@ -278,6 +288,7 @@ Operator 另外挂载四组状态、调度与目标工具，Worker 一个都没�
 | memory 工具 | `memory_search` / `memory_load` / `memory_update` 等长期记忆读写 |
 | taskrun 工具 | `start_task_run` / `list_task_runs` / `get_task_run` / `wait_task_run` / `read_task_run_transcript` / `cancel_task_run` |
 | goal 工具 | `get_goal` / `create_goal` / `update_goal`，维护会话级完成定义（`/goal <objective>` 启动） |
+| `view` | 按路径读取本地图片（需 `model.vision` 开启，见上文「view」节；Worker 没有） |
 
 Worker 只回答一个硬问题：没有跨轮记忆、不能派活、不能向用户提问。需要历史上下文的判断、交互式会话和跨轮推进都由 Operator 自己承担。
 
@@ -376,6 +387,7 @@ model:
   httptimeout: 3600                     # HTTP 请求超时（秒）
   reasoning_effort: ""                  # 思考强度 low/medium/high/max，留空不下发
   show_reasoning: true                 # 显示推理内容
+  vision: false                        # 多模态读图：仅多模态模型开启，注册 view 工具（原始 ≤32MB，自动压缩到 base64 ≤2MB）
 http_mcp:                               # 可选，不配就删掉这段
   - enabled: true
     name: "example"                     # 全局唯一，决定工具前缀 {name}_{toolName}

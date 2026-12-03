@@ -27,6 +27,11 @@ type fakeManagedRunner struct {
 	cancelled []string
 	runCalled chan struct{}
 	cur       chan *event.Event
+
+	// steer 投递记录（view 测试用）：EnqueueUserMessage 的目标 requestID 与消息。
+	steerIDs      []string
+	steerMessages []model.Message
+	steerErr      error
 }
 
 func newFakeManagedRunner() *fakeManagedRunner {
@@ -61,6 +66,25 @@ func (f *fakeManagedRunner) Cancel(id string) bool {
 
 func (f *fakeManagedRunner) RunStatus(string) (runner.RunStatus, bool) {
 	return runner.RunStatus{}, false
+}
+
+// EnqueueUserMessage 实现框架 steer 投递的鸭子接口（runner.EnqueueUserMessage
+// 经 queuedUserMessageEnqueuer 断言发现），记录投递目标与内容。
+func (f *fakeManagedRunner) EnqueueUserMessage(requestID string, message model.Message) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.steerErr != nil {
+		return f.steerErr
+	}
+	f.steerIDs = append(f.steerIDs, requestID)
+	f.steerMessages = append(f.steerMessages, message)
+	return nil
+}
+
+func (f *fakeManagedRunner) steerSnapshot() ([]string, []model.Message) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.steerIDs...), append([]model.Message(nil), f.steerMessages...)
 }
 
 func (f *fakeManagedRunner) lastRunID() string {

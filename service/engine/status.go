@@ -178,11 +178,18 @@ func buildMemoryQueries(messages []model.Message) (string, string) {
 		msg := messages[i]
 		switch msg.Role {
 		case model.RoleUser:
-			if content := strings.TrimSpace(msg.Content); content != "" {
-				slices.Reverse(reasoningParts)
-				reasoning := strings.Join(reasoningParts, " ")
-				return content, tailSentences(reasoning, memoryQuerySentences)
+			content := strings.TrimSpace(msg.Content)
+			if content == "" {
+				continue
 			}
+			// view 工具插入的图片消息是引擎生成的标记文本，不是用户表达；
+			// 用它做召回查询只会把 "[view] attached ..." 送进检索。
+			if IsViewMarker(content) {
+				continue
+			}
+			slices.Reverse(reasoningParts)
+			reasoning := strings.Join(reasoningParts, " ")
+			return content, tailSentences(reasoning, memoryQuerySentences)
 		case model.RoleAssistant:
 			if reasoning := strings.TrimSpace(msg.ReasoningContent); reasoning != "" {
 				reasoningParts = append(reasoningParts, reasoning)

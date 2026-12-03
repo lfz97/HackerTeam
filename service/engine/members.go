@@ -11,6 +11,7 @@ import (
 	goalext "trpc.group/trpc-go/trpc-agent-go/agent/extension/goal"
 	"trpc.group/trpc-go/trpc-agent-go/agent/llmagent"
 	"trpc.group/trpc-go/trpc-agent-go/model"
+	"trpc.group/trpc-go/trpc-agent-go/model/openai"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
@@ -46,6 +47,11 @@ type agentSpec struct {
 
 	preloadMemory int  // >0 时预加载记忆（仅 Operator）
 	summaryToUser bool // 摘要注入 user message，避免与 system prompt 里的 SOP 争优先级
+
+	// withView 只给 Operator 且 model.vision 开启时：注册 view 工具，并把图片
+	// 作为一条排队 user 消息送回同一轮 run。Worker 没有可延续的用户对话，
+	// 图片消息对它没有归宿。
+	withView bool
 }
 
 // buildAgent 装配 Operator 与 Worker 的唯一入口。
@@ -108,11 +114,20 @@ func (e *Engine) buildAgent(spec agentSpec, modelConfig config.Model) (*llmagent
 		))
 	}
 	opts = append(opts, (*e).beforeModelStatus(spec))
+	if spec.withView {
+		// view 由模型正常调用：工具本身只校验+压缩、立刻返回结构化结果，图片再经
+		// AfterTool 回调排进同一轮 steer 队列（见 view.go）。tool 轮的生命周期、
+		// session 落盘与重试边界全部归框架所有。
+		opts = append(opts, llmagent.WithToolCallbacks(
+			tool.NewCallbacks().RegisterAfterTool(viewSteerAfterTool(e.enqueueViewImage)),
+		))
+	}
 	return setAgent(spec.name, modelConfig, opts)
 }
 
 // initOperator 装配主 agent：与用户对话、自己执行、按需派 Worker。
 func (e *Engine) initOperator() (*llmagent.LLMAgent, error) {
+	modelConfig := e.config.snapshot().Model
 	extra := make([]tool.Tool, 0, 16)
 	if (*e).SqliteMemoryService != nil {
 		extra = append(extra, (*e).SqliteMemoryService.Tools()...) // 记忆工具：写入全靠 Operator 手动调用
@@ -120,6 +135,11 @@ func (e *Engine) initOperator() (*llmagent.LLMAgent, error) {
 	extra = append(extra, functionTools.GetTodoTools()...) // 框架内置 todo_write：计划只由 Operator 持有
 	if (*e).taskTools != nil {
 		extra = append(extra, (*e).taskTools.All()...) // start/list/get/wait/cancel/read_task_run_transcript
+	}
+	// view 只给 Operator：图片作为当前对话的排队输入送回同一轮，Worker 没有可
+	// 延续的用户对话，送进去的图片消息没有归宿。
+	if modelConfig.Vision {
+		extra = append(extra, functionTools.GetViewTools()...)
 	}
 	return e.buildAgent(agentSpec{
 		name:          operatorName,
@@ -131,8 +151,9 @@ func (e *Engine) initOperator() (*llmagent.LLMAgent, error) {
 		withMemory:    true,
 		withFlight:    true,
 		withGoal:      true,
+		withView:      modelConfig.Vision,
 		preloadMemory: 10,
-	}, e.config.snapshot().Model)
+	}, modelConfig)
 }
 
 // initWorker 装配一次性助手：同一套工具、同一份技能库、同一个模型，
@@ -150,7 +171,15 @@ func (e *Engine) initWorker() (*llmagent.LLMAgent, error) {
 func setAgent(name agentName, m config.Model, opts []llmagent.Option) (*llmagent.LLMAgent, error) {
 	switch m.APIType {
 	case "openai":
-		opts = append(opts, llmagent.WithModel(models.Openai(m)))
+		// view 的图片要经 user 消息送给模型。模型名含 deepseek 时框架走 DeepSeek
+		// 变体，该变体默认按纯文本发送 user 消息（图片块会被换成一句 Omitted 提示），
+		// 多模态开启时必须覆盖回默认行为。只给 agent 主模型开：摘要请求保持纯文本，
+		// 长会话里的历史图片不会把压缩请求撑大。
+		var extra []openai.Option
+		if m.Vision {
+			extra = append(extra, openai.WithTextOnlyMessageContent(false))
+		}
+		opts = append(opts, llmagent.WithModel(models.Openai(m, extra...)))
 	case "anthropic":
 		opts = append(opts, llmagent.WithModel(models.Anthropic(m)))
 	default:

@@ -4,10 +4,12 @@ package engine
 // 记忆 / todo / 调度这类"状态与权限"，不能少掉干活的能力。
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"HackerTeam/service/engine/config"
+	functionTools "HackerTeam/service/engine/tools/functions"
 	"HackerTeam/service/engine/tools/toolsets/localexec"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 	"trpc.group/trpc-go/trpc-agent-go/tool/taskrun"
@@ -108,5 +110,87 @@ func TestAgentPromptsResolveAllPlaceholders(t *testing.T) {
 		if !strings.Contains(got, "/tmp/hackerteam-output") {
 			t.Errorf("%s: {{OUTPUTDIR}} was not substituted", path)
 		}
+	}
+}
+
+func TestViewToolOnlyForOperatorWhenVisionEnabled(t *testing.T) {
+	e := newAgentTopologyEngine()
+
+	// 默认关闭：Operator 与 Worker 都看不到 view 工具。
+	operator, err := e.initOperator()
+	if err != nil {
+		t.Fatalf("initOperator: %v", err)
+	}
+	worker, err := e.initWorker()
+	if err != nil {
+		t.Fatalf("initWorker: %v", err)
+	}
+	if toolNameSet(operator.Tools())["view"] {
+		t.Fatal("view must stay hidden while model.vision is off")
+	}
+	if toolNameSet(worker.Tools())["view"] {
+		t.Fatal("worker must never see the view tool")
+	}
+
+	// 打开 vision：只有 Operator 注册 view，Worker 仍然没有——它没有可延续的
+	// 用户对话，图片消息对它没有归宿。
+	e.config.replace(&config.Config{Model: config.Model{
+		APIType:       "openai",
+		Model:         "test-model",
+		MaxTokens:     1024,
+		ContextWindow: 8192,
+		Vision:        true,
+	}})
+	operator, err = e.initOperator()
+	if err != nil {
+		t.Fatalf("initOperator (vision): %v", err)
+	}
+	worker, err = e.initWorker()
+	if err != nil {
+		t.Fatalf("initWorker (vision): %v", err)
+	}
+	if !toolNameSet(operator.Tools())["view"] {
+		t.Fatal("operator must expose view when model.vision is on")
+	}
+	if toolNameSet(worker.Tools())["view"] {
+		t.Fatal("worker must not expose view even with model.vision on")
+	}
+}
+
+// view 必须是框架可执行的 CallableTool。HyperBot 曾用嵌入 tool.Tool 接口的包装层
+// 挂 ResultFormatter：接口嵌入不提升 Call 方法，工具在运行时被框架拒绝
+// （unsupported tool type），而声明与拓扑断言全部正常——只有真正经框架接口调一次
+// 才暴露。移植时保留此回归。
+func TestViewToolIsCallableThroughFramework(t *testing.T) {
+	e := newAgentTopologyEngine()
+	e.config.replace(&config.Config{Model: config.Model{
+		APIType:       "openai",
+		Model:         "test-model",
+		MaxTokens:     1024,
+		ContextWindow: 8192,
+		Vision:        true,
+	}})
+	operator, err := e.initOperator()
+	if err != nil {
+		t.Fatalf("initOperator: %v", err)
+	}
+
+	var view tool.Tool
+	for _, tl := range operator.Tools() {
+		if d := tl.Declaration(); d != nil && d.Name == functionTools.ViewToolName {
+			view = tl
+		}
+	}
+	if view == nil {
+		t.Fatal("operator must expose view when model.vision is on")
+	}
+	callable, ok := view.(tool.CallableTool)
+	if !ok {
+		t.Fatalf("view is %T, which is not tool.CallableTool", view)
+	}
+	// 错误必须来自工具自己的参数校验，而不是框架的类型拒绝。
+	if _, err := callable.Call(context.Background(), []byte(`{"Path":""}`)); err == nil ||
+		!strings.Contains(err.Error(), "`Path` cannot be empty") {
+		t.Fatalf("Call must reach View's own validation, got err=%v", err)
 	}
 }

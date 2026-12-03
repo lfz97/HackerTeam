@@ -10,7 +10,9 @@ import (
 )
 
 // 兼容 openai 协议的模型构造，方便后续替换模型提供商。
-func Openai(config config.Model) *openai.Model {
+// extra 是调用方按用途追加的选项：同一份配置既给 agent 主模型用，也给摘要器用，
+// 只对某一侧成立的开关从这里传，不要写进这里按配置分支。
+func Openai(config config.Model, extra ...openai.Option) *openai.Model {
 	opts := []openai.Option{
 		openai.WithBaseURL(config.BaseURL),
 		openai.WithAPIKey(config.APIKey),
@@ -29,6 +31,7 @@ func Openai(config config.Model) *openai.Model {
 		)
 	}
 
+	opts = append(opts, extra...)
 	modelInstance := openai.New(
 		config.Model,
 		opts...,

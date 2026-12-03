@@ -13,6 +13,7 @@ model:
   reasoning_effort: ""
   httptimeout: 3600
   show_reasoning: true
+  vision: false
 
 observability:
   service: "langfuse"

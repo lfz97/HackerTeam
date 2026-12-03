@@ -18,6 +18,7 @@ type Model struct {
 	MaxTokens                   int    `yaml:"maxtokens"` // 默认 25600
 	ShowReasoning               bool   `yaml:"show_reasoning"`
 	ReasoningEffort             string `yaml:"reasoning_effort"` // 思考强度档位（low/medium/high/max），留空不下发该参数
+	Vision                      bool   `yaml:"vision"`           // 仅多模态模型开启：为 true 时 Operator 注册 view 工具，可读取本地图片
 	HttpTimeout                 int    `yaml:"httptimeout"`
 }
 

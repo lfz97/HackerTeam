@@ -80,6 +80,13 @@ func (e *Engine) emitChoice(choice model.Choice, isPartial bool) {
 	}
 	if !isPartial {
 		m := choice.Message
+		// view 的图片消息（引擎经 steer 队列插入的 user 消息）只记标记文本：
+		// ContentParts 里是图片原始字节，序列化进记录会让整个日志变成 base64 墙。
+		// 模型侧看到的仍是完整消息——剥掉的只是 UI 记录这一份副本。
+		if m.Role == model.RoleUser && IsViewMarker(m.Content) {
+			e.appendTyped(RecUser, strings.TrimSpace(m.Content))
+			return
+		}
 		if !showReasoning {
 			m.ReasoningContent = ""
 		}
@@ -242,6 +249,14 @@ func (e *Engine) setCurRequestID(id string) {
 	e.curRequestID = id
 	e.RequestId = id
 	e.mu.Unlock()
+}
+
+// curRequestIDSnapshot 读取当前 turn 的 requestID。steer 投递需要它作为
+// runner.EnqueueUserMessage 的目标 run；没有活跃 run 时返回空串。
+func (e *Engine) curRequestIDSnapshot() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.curRequestID
 }
 
 // isRunning 是否有对话在跑（turn 内/重试中）。命令类接口据此拒绝并发操作。

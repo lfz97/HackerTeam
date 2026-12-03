@@ -128,6 +128,10 @@ type Engine struct {
 	// 错误重试沿用同一个。Interrupt 据此调 runner.Cancel 精确终止在途 run。
 	// 取消意图与重试观察态在 retry（retry_controller.go），不在此处。
 	curRequestID string
+
+	// view 是 view 工具的图片投递记账（steer 队列的名额与去重，见 view.go）。
+	// 自带互斥锁，不复用 e.mu：AfterTool 回调在工具并发执行路径上被调用。
+	view viewSteer
 }
 
 // GetEngineService 创建引擎实例（轻量：只装配字段，不触盘）。

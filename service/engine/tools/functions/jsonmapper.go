@@ -23,4 +23,6 @@ func InjectMapper(m Mappers) {
 	// 框架内置工具：todo_write 的入参是整份清单（JSON 数组，逐字段提取无意义），
 	// 只展示工具返回的 nudge 文案。
 	m.AddMapping(todoWriteToolName, []string{}, []string{"message"})
+	// view 一次一张图：结果是 Path/Format/Note 标量；投递失败时只有 Failed。
+	m.AddMapping(ViewToolName, []string{"Path"}, []string{"Path", "Format", "Note", "Failed"})
 }

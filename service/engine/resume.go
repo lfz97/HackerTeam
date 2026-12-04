@@ -150,12 +150,17 @@ func (e *Engine) replayEvent(ev *event.Event) {
 	}
 	if ev.Author == "user" {
 		for _, ch := range ev.Response.Choices {
-			text := ch.Message.Content
-			if text == "" {
-				text = ch.Delta.Content
+			msg := ch.Message
+			if msg.Content == "" {
+				msg.Content = ch.Delta.Content
 			}
-			if strings.TrimSpace(text) != "" {
-				(*e).appendTyped(RecUser, text)
+			// 与 emitChoice 同一条判定：引擎插入的 user 消息不是用户说的话，
+			// 重放时同样不回显，否则重开一个含看图的会话会凭空多出一条用户消息。
+			if isHiddenUserRecord(msg) {
+				return
+			}
+			if strings.TrimSpace(msg.Content) != "" {
+				(*e).appendTyped(RecUser, msg.Content)
 				return // 用户事件只有一条文本，取到即止
 			}
 		}

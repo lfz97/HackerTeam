@@ -6,11 +6,11 @@ package engine
 import (
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 
 	"HackerTeam/service/engine/config"
 
+	"trpc.group/trpc-go/trpc-agent-go/event"
 	"trpc.group/trpc-go/trpc-agent-go/model"
 )
 
@@ -91,23 +91,53 @@ func TestViewSteerBudgetResetsPerRequest(t *testing.T) {
 	}
 }
 
-func TestEmitChoiceRecordsViewMarkerWithoutImageBytes(t *testing.T) {
-	// 模型经 steer 队列插入的图片消息会以 user 事件回流到引擎；记录里只能留
-	// 标记文本，图片字节一旦序列化进 records，整个消息日志就变成 base64 墙。
+func viewMarkerMessage() model.Message {
+	msg := model.NewUserMessage(ViewMarkerPrefix + "1 image")
+	msg.AddImageData([]byte("secret-png-bytes"), "auto", "png")
+	return msg
+}
+
+func TestEmitChoiceDropsViewMarkerMessage(t *testing.T) {
+	// 引擎经 steer 队列插入的图片消息会以 user 事件回流：它不是用户说的话，
+	// 整条不进消息日志（否则 TUI 会画出一个假 user 块；图片字节还会撑爆 records）。
 	e := newDirectSubmitEngine(newFakeManagedRunner())
 	e.AgentRunner_p.Stream = true
 	e.config.replace(&config.Config{Model: config.Model{ShowReasoning: true}})
 
-	msg := model.NewUserMessage(ViewMarkerPrefix + "1 image")
-	msg.AddImageData([]byte("secret-png-bytes"), "auto", "png")
-	e.emitChoice(model.Choice{Index: 0, Message: msg}, false)
+	e.emitChoice(model.Choice{Index: 0, Message: viewMarkerMessage()}, false)
 
+	if records := e.Records(); len(records) != 0 {
+		t.Fatalf("records = %v, want the view marker to be dropped", records)
+	}
+}
+
+func TestReplayEventDropsViewMarkerMessage(t *testing.T) {
+	// /resume 重放是同一条判定的第二处入口：重开含看图的会话不应凭空多出一条
+	// 用户消息。
+	e := newDirectSubmitEngine(newFakeManagedRunner())
+
+	e.replayEvent(&event.Event{
+		Author: "user",
+		Response: &model.Response{Choices: []model.Choice{{
+			Index:   0,
+			Message: viewMarkerMessage(),
+		}}},
+	})
+	if records := e.Records(); len(records) != 0 {
+		t.Fatalf("replay records = %v, want the view marker to be dropped", records)
+	}
+
+	// 真正的用户输入照常回显（过滤不能把普通文本一起吞掉）。
+	e.replayEvent(&event.Event{
+		Author: "user",
+		Response: &model.Response{Choices: []model.Choice{{
+			Index:   0,
+			Message: model.NewUserMessage("看一下这张图"),
+		}}},
+	})
 	records := e.Records()
 	if len(records) != 1 {
-		t.Fatalf("records = %d, want 1", len(records))
-	}
-	if strings.Contains(records[0], "secret-png-bytes") {
-		t.Fatalf("record leaked image bytes: %s", records[0])
+		t.Fatalf("records = %d, want the ordinary user message replayed", len(records))
 	}
 	var rec struct {
 		Type string `json:"type"`
@@ -116,7 +146,29 @@ func TestEmitChoiceRecordsViewMarkerWithoutImageBytes(t *testing.T) {
 	if err := json.Unmarshal([]byte(records[0]), &rec); err != nil {
 		t.Fatalf("record json: %v", err)
 	}
-	if rec.Type != RecUser || !strings.HasPrefix(rec.Text, ViewMarkerPrefix) {
-		t.Fatalf("record = %+v, want a user record carrying the marker", rec)
+	if rec.Type != RecUser || rec.Text != "看一下这张图" {
+		t.Fatalf("record = %+v, want the user text replayed verbatim", rec)
+	}
+}
+
+func TestIsHiddenUserRecordOnlyMatchesInjectedUserMessages(t *testing.T) {
+	// 统一判定的边界：只有「user 角色 + view 标记正文」才隐藏；assistant、tool
+	// 与普通用户文本一律放行，避免过滤条件漂移成"吞消息"。
+	if !isHiddenUserRecord(viewMarkerMessage()) {
+		t.Fatal("view marker user message must be hidden")
+	}
+	marker := model.NewUserMessage(ViewMarkerPrefix + "2 image")
+	if !isHiddenUserRecord(marker) {
+		t.Fatal("marker without image parts must still be hidden")
+	}
+	for _, msg := range []model.Message{
+		model.NewUserMessage("普通用户输入"),
+		model.NewUserMessage("look at " + ViewMarkerPrefix + "1 image"),
+		{Role: model.RoleAssistant, Content: ViewMarkerPrefix + "1 image"},
+		{Role: model.RoleTool, ToolID: "call-1", Content: ViewMarkerPrefix + "1 image"},
+	} {
+		if isHiddenUserRecord(msg) {
+			t.Fatalf("message must not be hidden: role=%q content=%q", msg.Role, msg.Content)
+		}
 	}
 }

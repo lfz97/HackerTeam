@@ -65,9 +65,23 @@ func wireMsg(typ string, m model.Message) string {
 	return string(b)
 }
 
+// isHiddenUserRecord 判断一条 user 消息是否应排除出 UI 记录。
+//
+// 引擎会往同一轮 run 里插入自己构造的 user 消息（目前是 view 的图片消息：
+// 正文是标记文本，ContentParts 是图片字节）。它们不是用户说的话，模型侧照常
+// 收到完整消息，但 UI 侧不能当作用户输入画出来——否则 TUI 会凭空多出一个
+// user 块，恢复会话时还会再冒一条。emitChoice（实时事件）与 replayEvent
+// （会话重放）是仅有的两条记录入口，统一经此判定，不要各写一份条件。
+func isHiddenUserRecord(msg model.Message) bool {
+	return msg.Role == model.RoleUser && IsViewMarker(msg.Content)
+}
+
 // emitChoice 把框架 Response choice 透传序列化进消息日志，增量/完整靠 type 字段区分，
 // 怎么渲染是 UI 的事。ShowReasoning=false 时剥掉 reasoning_content；空增量/空定稿不入日志。
 func (e *Engine) emitChoice(choice model.Choice, isPartial bool) {
+	if isHiddenUserRecord(choice.Message) {
+		return
+	}
 	showReasoning := e.config.snapshot().Model.ShowReasoning
 	if (*(*e).AgentRunner_p).Stream {
 		d := choice.Delta
@@ -80,13 +94,6 @@ func (e *Engine) emitChoice(choice model.Choice, isPartial bool) {
 	}
 	if !isPartial {
 		m := choice.Message
-		// view 的图片消息（引擎经 steer 队列插入的 user 消息）只记标记文本：
-		// ContentParts 里是图片原始字节，序列化进记录会让整个日志变成 base64 墙。
-		// 模型侧看到的仍是完整消息——剥掉的只是 UI 记录这一份副本。
-		if m.Role == model.RoleUser && IsViewMarker(m.Content) {
-			e.appendTyped(RecUser, strings.TrimSpace(m.Content))
-			return
-		}
 		if !showReasoning {
 			m.ReasoningContent = ""
 		}

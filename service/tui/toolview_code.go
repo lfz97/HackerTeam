@@ -101,11 +101,14 @@ func chromaFormatter(bg color.Color) chroma.Formatter {
 	})
 }
 
-// codeBlockLines 高亮代码块：行号列（most-subtle 右对齐）+ chroma 高亮 +
-// blockMaxLines 截断与尾注。
-func codeBlockLines(path, content string, avail int) []string {
+// codeBlockLines 高亮代码块：行号列（most-subtle 右对齐，从 startLine 起算）+
+// chroma 高亮 + blockMaxLines 截断与尾注。
+func codeBlockLines(path, content string, startLine, avail int) []string {
 	if avail < 10 {
 		avail = 10
+	}
+	if startLine < 1 {
+		startLine = 1
 	}
 	lines := strings.Split(cleanBlock(content), "\n")
 	total := len(lines)
@@ -117,17 +120,22 @@ func codeBlockLines(path, content string, avail int) []string {
 	if len(hl) < len(lines) { // 高亮输出行数异常时兜底原文
 		hl = lines
 	}
-	numW := len(fmt.Sprintf("%d", len(lines)))
+	maxLine := startLine + len(lines) - 1
+	numW := len(fmt.Sprintf("%d", maxLine))
+	bodyW := avail - numW - 2
+	if bodyW < 4 {
+		bodyW = 4
+	}
 	var out []string
 	for i, ln := range hl {
-		num := colorText(cFgMostSubtle, fmt.Sprintf("%*d", numW, i+1))
-		body := ansi.Truncate(ln, avail-numW-2, "…")
+		num := colorText(cFgMostSubtle, fmt.Sprintf("%*d", numW, startLine+i))
+		body := ansi.Truncate(ln, bodyW, "…")
 		out = append(out, num+"  "+body)
 	}
 	if total > blockMaxLines {
 		note := fmt.Sprintf("… %d lines total, showing first %d", total, blockMaxLines)
 		out = append(out, colorText(cFgMostSubtle,
-			fmt.Sprintf("%*s  %s", numW, "", truncateRunes(note, avail-numW-2))))
+			fmt.Sprintf("%*s  %s", numW, "", truncateRunes(note, bodyW))))
 	}
 	return out
 }

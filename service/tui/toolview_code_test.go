@@ -73,7 +73,7 @@ func TestHighlightCodeConcurrent(t *testing.T) {
 
 func TestCodeBlockLines(t *testing.T) {
 	content := strings.Repeat("line\n", 45) // 45 行 > blockMaxLines(40)
-	lines := codeBlockLines("x.go", content, 120)
+	lines := codeBlockLines("x.go", content, 1, 120)
 	if len(lines) != 41 { // 40 行 + 尾注
 		t.Fatalf("want 41 lines, got %d", len(lines))
 	}
@@ -86,7 +86,7 @@ func TestCodeBlockLines(t *testing.T) {
 		t.Errorf("truncation note wrong: %q", last)
 	}
 	// 不足 40 行全显：无尾注
-	short := codeBlockLines("x.go", strings.Repeat("l\n", 5), 120)
+	short := codeBlockLines("x.go", strings.Repeat("l\n", 5), 1, 120)
 	if len(short) != 5 {
 		t.Fatalf("short content should show all lines, got %d", len(short))
 	}
@@ -94,25 +94,42 @@ func TestCodeBlockLines(t *testing.T) {
 	if lines[0] == ansi.Strip(lines[0]) {
 		t.Errorf("no syntax highlighting applied")
 	}
+	// 自定义起始行号：跨 2 位→3 位数右对齐
+	shifted := codeBlockLines("x.go", "a\nb\nc\n", 99, 120)
+	if len(shifted) != 3 {
+		t.Fatalf("want 3 lines, got %d", len(shifted))
+	}
+	if !strings.HasPrefix(ansi.Strip(shifted[0]), " 99  ") {
+		t.Errorf("line 99 alignment wrong: %q", ansi.Strip(shifted[0]))
+	}
+	if !strings.HasPrefix(ansi.Strip(shifted[2]), "101  ") {
+		t.Errorf("line 101 alignment wrong: %q", ansi.Strip(shifted[2]))
+	}
 }
 
-func TestToolViewWriteFileArgsContentSuppressed(t *testing.T) {
+func TestToolViewWriteFileArgsContentHighlighted(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
 		"write": {Name: "write", In: []string{"path", "content"}, Out: []string{"wrote"}},
 	})
-	// 响应无 content（如出错路径）：参数 Content 行仍摘除（避免与响应
-	// content 代码块重复），参数侧不再渲染兜底块——响应为准
+	// write 响应不再回显 content：参数侧 content 渲染为语法高亮代码块，
+	// 但不作为标量 kvRow 重复出现。
 	args := []byte(`{"path":"x.go","content":"func main() {\n\treturn 42\n}\n"}`)
-	out := toolView("write", args, `{"wrote":44}`, 120)
+	out := toolView("write", args, `{"wrote":"44"}`, 120)
 	flat := ansi.Strip(out)
-	if strings.Contains(flat, "func main()") {
-		t.Errorf("args-side content fallback should be gone:\n%s", flat)
+	if !strings.Contains(flat, "func main()") || !strings.Contains(flat, "return 42") {
+		t.Errorf("args-side content should be rendered as code block:\n%s", flat)
 	}
-	if strings.Contains(flat, "Content") {
-		t.Errorf("Content value row should be suppressed:\n%s", flat)
+	if strings.Count(flat, "func main()") != 1 {
+		t.Errorf("content duplicated:\n%s", flat)
+	}
+	if strings.Contains(flat, "content") {
+		t.Errorf("scalar content row should be suppressed:\n%s", flat)
 	}
 	if !strings.Contains(flat, "path") || !strings.Contains(flat, "wrote") {
-		t.Errorf("Path/BytesWritten rows missing:\n%s", flat)
+		t.Errorf("path/wrote rows missing:\n%s", flat)
+	}
+	if !strings.Contains(out, "\x1b[38;2;") {
+		t.Errorf("expected syntax highlighting ANSI codes in write output")
 	}
 }
 
@@ -282,5 +299,28 @@ func TestToolViewReadFileContent(t *testing.T) {
 	}
 	if strings.Count(flat, "func main()") != 1 {
 		t.Errorf("content duplicated (%d)", strings.Count(flat, "func main()"))
+	}
+}
+
+func TestToolViewReadFileLineModeStartLine(t *testing.T) {
+	withMappers(t, map[string]*tools.ParamMapper{
+		"read": {Name: "read", In: []string{"path", "startLine", "endLine"}, Out: []string{"startLine", "endLine", "totalLines", "eof"}},
+	})
+	// read 行模式输出：响应带 startLine 与内嵌 "10 | " 行号前缀，
+	// TUI 需剥离内嵌前缀后按真实起始行号（10 起）高亮渲染，不重画 1/2/3 行号。
+	result := `{"startLine":"10","endLine":"12","totalLines":"50","eof":"false","content":"10 | func main() {\n11 | \treturn 42\n12 | }"}`
+	out := toolView("read", []byte(`{"path":"x.go","startLine":10,"endLine":12}`), result, 120)
+	flat := ansi.Strip(out)
+	if !strings.Contains(flat, "10  func main()") || !strings.Contains(flat, "11      return 42") || !strings.Contains(flat, "12  }") {
+		t.Errorf("real start line numbers or stripped code wrong:\n%s", flat)
+	}
+	if strings.Contains(flat, "10 |") || strings.Contains(flat, "11 |") {
+		t.Errorf("embedded line-number prefix leaked into rendered code:\n%s", flat)
+	}
+	if strings.Contains(flat, "│ 1  ") {
+		t.Errorf("code block should start at line 10, not line 1:\n%s", flat)
+	}
+	if !strings.Contains(out, "\x1b[38;2;") {
+		t.Errorf("expected syntax highlighting ANSI codes in read output")
 	}
 }

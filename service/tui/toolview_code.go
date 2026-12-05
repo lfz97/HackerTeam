@@ -101,6 +101,16 @@ func chromaFormatter(bg color.Color) chroma.Formatter {
 	})
 }
 
+// cleanCodeBlock 代码块清洗：剥 ANSI、归一换行、展开 tab，仅去尾部单个换行，
+// 保留前导空行与首行缩进（否则 StartLine 偏移行号会错位、函数体内首行缩进丢失）。
+func cleanCodeBlock(s string) string {
+	s = ansi.Strip(s)
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "")
+	s = strings.ReplaceAll(s, "\t", tabSpaces)
+	return strings.TrimSuffix(s, "\n")
+}
+
 // codeBlockLines 高亮代码块：行号列（most-subtle 右对齐，从 startLine 起算）+
 // chroma 高亮 + blockMaxLines 截断与尾注。
 func codeBlockLines(path, content string, startLine, avail int) []string {
@@ -110,7 +120,7 @@ func codeBlockLines(path, content string, startLine, avail int) []string {
 	if startLine < 1 {
 		startLine = 1
 	}
-	lines := strings.Split(cleanBlock(content), "\n")
+	lines := strings.Split(cleanCodeBlock(content), "\n")
 	total := len(lines)
 	if total > blockMaxLines {
 		lines = lines[:blockMaxLines]

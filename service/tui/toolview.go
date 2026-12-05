@@ -28,21 +28,21 @@ const (
 )
 
 // codeArgFields 工具参数中的"代码内容"字段：从参数值行摘除，并在响应未携带
-// 代码块时（如 write 去掉了响应 content 回显）渲染参数侧高亮代码块。
+// 代码块时（如 WriteFile 去掉了响应 content 回显）渲染参数侧高亮代码块。
 var codeArgFields = map[string]string{
-	"write": "content",
+	"WriteFile": "Content",
 }
 
 // codeResultFields 工具结果中的"代码内容"字段：渲染为高亮代码块——
-// read 携带 content；write 保留小写 content 兼容历史会话记录。
+// ReadFile 携带 Content；WriteFile 保留小写 content 兼容历史会话记录。
 var codeResultFields = map[string]string{
-	"write": "content",
-	"read":  "content",
+	"WriteFile": "content",
+	"ReadFile":  "Content",
 }
 
 // argPath 工具调用参数中的目标文件路径（选 lexer 用）。
 func argPath(obj map[string]any) string {
-	for _, k := range []string{"Path", "path", "PathA", "src", "File", "FilePath"} {
+	for _, k := range []string{"Path", "PathA", "File", "FilePath"} {
 		if s, ok := obj[k].(string); ok && s != "" {
 			return s
 		}
@@ -136,28 +136,21 @@ func orderedKeys(name string, obj map[string]any, in bool) []string {
 	for k := range obj {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
-	if allDigits(keys) {
-		sort.Slice(keys, func(i, j int) bool {
-			a, _ := strconv.Atoi(keys[i])
-			b, _ := strconv.Atoi(keys[j])
-			return a < b
-		})
-	}
-	return keys
-}
-
-// allDigits 全部键均为纯数字（≥1 个）。
-func allDigits(keys []string) bool {
-	if len(keys) == 0 {
-		return false
-	}
-	for _, k := range keys {
-		if _, err := strconv.Atoi(k); err != nil {
+	sort.Slice(keys, func(i, j int) bool {
+		ai, errI := strconv.Atoi(keys[i])
+		aj, errJ := strconv.Atoi(keys[j])
+		switch {
+		case errI == nil && errJ == nil:
+			return ai < aj
+		case errI == nil:
+			return true
+		case errJ == nil:
 			return false
+		default:
+			return keys[i] < keys[j]
 		}
-	}
-	return true
+	})
+	return keys
 }
 
 // ── 值与 JSON 工具函数 ───────────────────────────────────
@@ -247,6 +240,9 @@ func resultParts(name string, result string) ([]kvRow, []textBlock) {
 				continue
 			}
 			str := stringValue(v)
+			if formatted, ok := formatGrepEntry(str); ok {
+				str = formatted
+			}
 			if expanded, ok := expandJSONList(str); ok {
 				// 值本身是 JSON 数组（ls/glob 的"JSON 套 JSON"形态）：展开成每元素一行
 				blocks = append(blocks, textBlock{text: expanded})
@@ -346,8 +342,8 @@ func lineWrap(line string, c color.Color) string {
 // diffHeaderVerbs 有 diff 结果的工具的块头动词（"← Edit <path>" 形式），
 // 块头承载路径后 Path 参数行被摘除。
 var diffHeaderVerbs = map[string]string{
-	"edit": "Edit",
-	"diff": "Diff",
+	"EditFile": "Edit",
+	"Diff":     "Diff",
 }
 
 // toolView 工具块总装：头部行（▾ name）→ 参数行（most-subtle）→ 空行分段
@@ -365,16 +361,16 @@ func toolView(name string, args []byte, result string, w int) string {
 	argRowList := argRows(name, args)
 	resRows, blocks := resultParts(name, result)
 
-	// 代码内容：优先取响应侧（如 read 的 content 或历史记录里 write 的 content）；
-	// write 现已去掉响应侧 content 回显，回退到参数侧 content 渲染高亮代码块并摘除同名参数行。
+	// 代码内容：优先取响应侧（如 ReadFile 的 Content 或历史记录里 WriteFile 的 content）；
+	// WriteFile 现已去掉响应侧 content 回显，回退到参数侧 Content 渲染高亮代码块并摘除同名参数行。
 	var resCodeLines, argCodeLines []string
 	if resCode := codeResultFields[name]; resCode != "" {
 		if obj := resultObjectOf(result); obj != nil {
 			if s, ok := obj[resCode].(string); ok && strings.TrimSpace(s) != "" {
 				startLine := 1
-				if sl, hasSL := intField(obj, "startLine", "StartLine"); hasSL && sl > 0 {
+				if sl, hasSL := intField(obj, "StartLine"); hasSL && sl > 0 {
 					startLine = sl
-					s = stripLineNumberPrefix(s, startLine)
+					s = stripLineNumberPrefix(s)
 				}
 				resCodeLines = codeBlockLines(path, s, startLine, avail)
 			}
@@ -428,7 +424,7 @@ func toolView(name string, args []byte, result string, w int) string {
 	}
 
 	// 体区：参数区行（暗灰竖线）→ 空行 → 结果区行（淡绿竖线）；
-	// 参数侧代码块（write）归属参数区，响应侧代码块（read）归属结果区。
+	// 参数侧代码块（WriteFile）归属参数区，响应侧代码块（ReadFile）归属结果区。
 	var inLines, outLines []string
 	for _, r := range argRowList {
 		inLines = append(inLines, kvRowLines(r, kw, avail, cFgMostSubtle)...)
@@ -460,44 +456,79 @@ func toolView(name string, args []byte, result string, w int) string {
 	return strings.Join(lines, "\n")
 }
 
-// intField 从 JSON 对象按候选键顺序提取整数（兼容数字与字符串形态）。
-func intField(obj map[string]any, keys ...string) (int, bool) {
-	for _, key := range keys {
-		v, ok := obj[key]
-		if !ok || v == nil {
-			continue
-		}
-		switch n := v.(type) {
-		case float64:
-			return int(n), true
-		case string:
-			parsed, err := strconv.Atoi(strings.TrimSpace(n))
-			if err == nil {
-				return parsed, true
-			}
-		}
+// formatGrepEntry 将 Grep 的单条 matchInfo JSON 展开为可读的 "path:line: content"，
+// 避免前缀字段挤满 80 字符截断预算而吞掉真正的匹配正文。
+func formatGrepEntry(s string) (string, bool) {
+	t := strings.TrimSpace(s)
+	if len(t) < 2 || t[0] != '{' {
+		return "", false
 	}
-	return 0, false
+	var m struct {
+		Path         string  `json:"Path"`
+		StartLineNum *int    `json:"StartLineNum"`
+		EndLineNum   int     `json:"EndLineNum"`
+		MatchContent *string `json:"MatchContent"`
+	}
+	if err := json.Unmarshal([]byte(t), &m); err != nil || m.StartLineNum == nil || m.MatchContent == nil {
+		return "", false
+	}
+	lineSpec := strconv.Itoa(*m.StartLineNum)
+	if m.EndLineNum > *m.StartLineNum {
+		lineSpec = fmt.Sprintf("%d-%d", *m.StartLineNum, m.EndLineNum)
+	}
+	loc := lineSpec
+	if m.Path != "" {
+		loc = m.Path + ":" + lineSpec
+	}
+	body := strings.TrimSpace(*m.MatchContent)
+	if strings.Contains(body, "\n") {
+		return loc + "\n" + *m.MatchContent, true
+	}
+	return loc + ": " + body, true
 }
 
-// stripLineNumberPrefix 剥离 read 行模式输出的 "<num> | " 行号前缀，
+// intField 从 JSON 对象提取整数（兼容数字与字符串形态，如 ReadFile 结果的 "StartLine":"10"）。
+func intField(obj map[string]any, key string) (int, bool) {
+	v, ok := obj[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case float64:
+		return int(n), true
+	case string:
+		parsed, err := strconv.Atoi(strings.TrimSpace(n))
+		if err != nil {
+			return 0, false
+		}
+		return parsed, true
+	default:
+		return 0, false
+	}
+}
+
+// stripLineNumberPrefix 用 strings.Cut 剥离 ReadFile 行模式输出的 "<num> | " 行号前缀，
 // 避免高亮器把行号当成代码词法、且防止 codeBlockLines 重复画两列行号。
-func stripLineNumberPrefix(content string, startLine int) string {
+func stripLineNumberPrefix(content string) string {
 	norm := strings.ReplaceAll(content, "\r\n", "\n")
 	norm = strings.ReplaceAll(norm, "\r", "")
 	norm = strings.TrimSuffix(norm, "\n")
 	lines := strings.Split(norm, "\n")
 	stripped := make([]string, len(lines))
 	for i, ln := range lines {
-		expected := strconv.Itoa(startLine + i)
-		trimmed := strings.TrimLeft(ln, " ")
-		if strings.HasPrefix(trimmed, expected+" | ") {
-			stripped[i] = trimmed[len(expected)+3:]
-		} else if trimmed == expected+" |" {
-			stripped[i] = ""
-		} else {
+		prefix, rest, ok := strings.Cut(ln, " | ")
+		if !ok {
+			if trimmed := strings.TrimLeft(ln, " "); strings.HasSuffix(trimmed, " |") {
+				prefix = trimmed[:len(trimmed)-2]
+				rest = ""
+			} else {
+				return content
+			}
+		}
+		if _, err := strconv.Atoi(strings.TrimSpace(prefix)); err != nil {
 			return content
 		}
+		stripped[i] = rest
 	}
 	return strings.Join(stripped, "\n")
 }

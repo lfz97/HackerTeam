@@ -116,7 +116,7 @@ const testDiff = `--- a/x.go
 
 func TestResultPartsDiffRouting(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"edit": {Name: "edit", In: []string{"Path"}, Out: []string{"Diff"}},
+		"EditFile": {Name: "EditFile", In: []string{"Path"}, Out: []string{"Diff"}},
 	})
 	rows, blocks := resultParts("edit", `{"Diff":`+strconv.Quote(testDiff)+`}`)
 	if len(rows) != 0 || len(blocks) != 1 {
@@ -202,13 +202,13 @@ func TestToolViewAssembly(t *testing.T) {
 		"edit": {Name: "edit", In: []string{"Path"}, Out: []string{"Diff"}},
 	})
 	args := []byte(`{"Path":"service/tui/render.go"}`)
-	out := toolView("edit", args, `{"Diff":"--- a/x.go\n+++ b/x.go\n@@ -1 +1 @@\n-old\n+new"}`, 120)
+	out := toolView("EditFile", args, `{"Diff":"--- a/x.go\n+++ b/x.go\n@@ -1 +1 @@\n-old\n+new"}`, 120)
 	lines := strings.Split(out, "\n")
 	// header + ←Edit 块头（Path 行摘除）+ 空行 + 2 行内容（diff 头行不渲染）
 	if len(lines) != 5 {
 		t.Fatalf("want 5 lines, got %d:\n%s", len(lines), out)
 	}
-	if !strings.Contains(lines[0], "edit") {
+	if !strings.Contains(lines[0], "EditFile") {
 		t.Errorf("header missing tool name: %q", lines[0])
 	}
 	// ← Edit 块头携带路径；Path 参数行被摘除（去重）

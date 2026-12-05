@@ -32,9 +32,9 @@ func TestWriteFileNoContentEcho(t *testing.T) {
 	path := filepath.Join(dir, "out.txt")
 
 	res, err := WriteFile(context.Background(), struct {
-		Path    string `json:"path" jsonschema:"description=要写入的文件路径。"`
-		Content string `json:"content" jsonschema:"description=写入的文件内容"`
-		Append  bool   `json:"append" jsonschema:"description=是否启用追加模式，默认为false即全文覆盖，如果为true则在文件末尾追加写入。"`
+		Path    string `json:"Path" jsonschema:"description=Path of the file to write."`
+		Content string `json:"Content" jsonschema:"description=Content to write into the file."`
+		Append  bool   `json:"Append" jsonschema:"description=Enable append mode. Defaults to false which overwrites the whole file; true appends to the end of the file."`
 	}{
 		Path:    path,
 		Content: "hello world",
@@ -42,8 +42,8 @@ func TestWriteFileNoContentEcho(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}
-	if res["wrote"] != "11" {
-		t.Fatalf("wrote = %q, want 11", res["wrote"])
+	if res["BytesWritten"] != "11" {
+		t.Fatalf("BytesWritten = %q, want 11", res["BytesWritten"])
 	}
 	if _, ok := res["content"]; ok {
 		t.Fatal("WriteFile should not echo content in result")
@@ -57,7 +57,7 @@ func TestWriteFileNoContentEcho(t *testing.T) {
 	}
 }
 
-// 请求超大窗口时页体量按序列化后大小收缩到预算内；nextOffset 保持分页语义，数据不丢。
+// 请求超大窗口时页体量按序列化后大小收缩到预算内；NextOffset 保持分页语义，数据不丢。
 func TestReadFileShrinksWindowToBudget(t *testing.T) {
 	dir := t.TempDir()
 
@@ -77,11 +77,11 @@ func TestReadFileShrinksWindowToBudget(t *testing.T) {
 	if size := inlineJSONSize(t, res); size > modeltext.MaxInlineBytes+64 {
 		t.Fatalf("text page serialized to %d bytes, over budget %d", size, modeltext.MaxInlineBytes)
 	}
-	if res["length"] == strconv.Itoa(modeltext.MaxInlineBytes) {
+	if res["ReadLength"] == strconv.Itoa(modeltext.MaxInlineBytes) {
 		t.Fatal("window should have been shrunk for the over-budget page")
 	}
 
-	// 分页语义：从 nextOffset 连续续读（trim 掉的截断字节下一页补回）直至 EOF，
+	// 分页语义：从 NextOffset 连续续读（trim 掉的截断字节下一页补回）直至 EOF，
 	// 每一页都在预算内、页偏移严格前进。
 	binPath := filepath.Join(dir, "bin.dat")
 	bin := make([]byte, 16<<10)
@@ -104,17 +104,17 @@ func TestReadFileShrinksWindowToBudget(t *testing.T) {
 		if size := inlineJSONSize(t, res2); size > modeltext.MaxInlineBytes+64 {
 			t.Fatalf("binary page serialized to %d bytes, over budget %d", size, modeltext.MaxInlineBytes)
 		}
-		if n, _ := strconv.Atoi(res2["length"]); n >= modeltext.MaxInlineBytes {
+		if n, _ := strconv.Atoi(res2["ReadLength"]); n >= modeltext.MaxInlineBytes {
 			t.Fatalf("binary page should be far smaller than the window, got %d bytes", n)
 		}
-		next, _ := strconv.Atoi(res2["nextOffset"])
+		next, _ := strconv.Atoi(res2["NextOffset"])
 		if next <= prevNext {
-			t.Fatalf("nextOffset did not advance: %d after %d", next, prevNext)
+			t.Fatalf("NextOffset did not advance: %d after %d", next, prevNext)
 		}
 		prevNext = next
-		if res2["eof"] == "true" {
+		if res2["EOF"] == "true" {
 			if next != len(bin) {
-				t.Fatalf("EOF at nextOffset %d, want %d", next, len(bin))
+				t.Fatalf("EOF at NextOffset %d, want %d", next, len(bin))
 			}
 			break
 		}
@@ -133,42 +133,46 @@ func TestReadFileLineMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// 1) 默认模式（无 StartLine/EndLine/Offset/Bytes）走带行号整文件读取
 	res, err := ReadFile(context.Background(), readFileRequest{Path: path})
 	if err != nil {
 		t.Fatalf("ReadFile default: %v", err)
 	}
-	if res["startLine"] != "1" || res["endLine"] != "12" || res["totalLines"] != "12" || res["eof"] != "true" {
+	if res["StartLine"] != "1" || res["EndLine"] != "12" || res["TotalLines"] != "12" || res["EOF"] != "true" {
 		t.Fatalf("unexpected metadata: %#v", res)
 	}
-	if !strings.Contains(res["content"], " 1 | line 1 content\n") || !strings.Contains(res["content"], "12 | line 12 content") {
-		t.Fatalf("unexpected numbered content:\n%s", res["content"])
+	if !strings.Contains(res["Content"], " 1 | line 1 content\n") || !strings.Contains(res["Content"], "12 | line 12 content") {
+		t.Fatalf("unexpected numbered content:\n%s", res["Content"])
 	}
 
+	// 2) StartLine/EndLine 1-based 闭区间 [9, 11]
 	resRange, err := ReadFile(context.Background(), readFileRequest{Path: path, StartLine: 9, EndLine: 11})
 	if err != nil {
 		t.Fatalf("ReadFile range: %v", err)
 	}
-	if resRange["startLine"] != "9" || resRange["endLine"] != "11" || resRange["eof"] != "false" || resRange["nextLine"] != "12" {
+	if resRange["StartLine"] != "9" || resRange["EndLine"] != "11" || resRange["EOF"] != "false" || resRange["NextLine"] != "12" {
 		t.Fatalf("unexpected range metadata: %#v", resRange)
 	}
 	wantRange := " 9 | line 9 content\n10 | line 10 content\n11 | line 11 content"
-	if resRange["content"] != wantRange {
-		t.Fatalf("content = %q, want %q", resRange["content"], wantRange)
+	if resRange["Content"] != wantRange {
+		t.Fatalf("Content = %q, want %q", resRange["Content"], wantRange)
 	}
 
+	// 3) 越过 EOF 的 StartLine
 	resPast, err := ReadFile(context.Background(), readFileRequest{Path: path, StartLine: 20})
 	if err != nil {
 		t.Fatalf("ReadFile past EOF: %v", err)
 	}
-	if resPast["endLine"] != "0" || resPast["eof"] != "true" || resPast["content"] != "" || resPast["note"] == "" {
+	if resPast["EndLine"] != "0" || resPast["EOF"] != "true" || resPast["Content"] != "" || resPast["Note"] == "" {
 		t.Fatalf("unexpected past-EOF result: %#v", resPast)
 	}
 
+	// 4) 参数校验：禁止混用行模式与字节模式，且 EndLine >= StartLine
 	if _, err := ReadFile(context.Background(), readFileRequest{Path: path, StartLine: 1, Offset: 10}); err == nil {
-		t.Fatal("expected error when combining startLine and offset")
+		t.Fatal("expected error when combining StartLine and Offset")
 	}
 	if _, err := ReadFile(context.Background(), readFileRequest{Path: path, StartLine: 5, EndLine: 3}); err == nil {
-		t.Fatal("expected error when endLine < startLine")
+		t.Fatal("expected error when EndLine < StartLine")
 	}
 }
 
@@ -189,15 +193,16 @@ func TestReadFileLineModeBudget(t *testing.T) {
 	if size := inlineJSONSize(t, res); size > modeltext.MaxInlineBytes {
 		t.Fatalf("line mode exceeded 64KB budget: %d", size)
 	}
-	if res["eof"] != "false" || res["nextLine"] == "" || res["note"] == "" {
+	if res["EOF"] != "false" || res["NextLine"] == "" || res["Note"] == "" {
 		t.Fatalf("expected truncated pagination metadata, got %#v", res)
 	}
-	nextLine, _ := strconv.Atoi(res["nextLine"])
-	endLine, _ := strconv.Atoi(res["endLine"])
+	nextLine, _ := strconv.Atoi(res["NextLine"])
+	endLine, _ := strconv.Atoi(res["EndLine"])
 	if nextLine != endLine+1 {
-		t.Fatalf("nextLine %d != endLine+1 (%d)", nextLine, endLine+1)
+		t.Fatalf("NextLine %d != EndLine+1 (%d)", nextLine, endLine+1)
 	}
 
+	// 单行本身超过 64KB 时也能安全截断在预算内
 	oneLinePath := filepath.Join(dir, "oneline.txt")
 	if err := os.WriteFile(oneLinePath, []byte(strings.Repeat("y", modeltext.MaxInlineBytes*2)), 0644); err != nil {
 		t.Fatal(err)
@@ -209,12 +214,12 @@ func TestReadFileLineModeBudget(t *testing.T) {
 	if size := inlineJSONSize(t, resOne); size > modeltext.MaxInlineBytes {
 		t.Fatalf("single-line truncation exceeded 64KB budget: %d", size)
 	}
-	if resOne["eof"] != "false" || resOne["note"] == "" {
-		t.Fatalf("expected note and eof=false for truncated single line, got %#v", resOne)
+	if resOne["EOF"] != "false" || resOne["Note"] == "" {
+		t.Fatalf("expected Note and EOF=false for truncated single line, got %#v", resOne)
 	}
 }
 
-// 匹配列表超预算时截断，并附 truncated/totalMatches/note。
+// 匹配列表超预算时截断，并附 Truncated/TotalMatches/Note。
 func TestSearchInFileTruncatesToBudget(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "many.txt")
@@ -234,19 +239,19 @@ func TestSearchInFileTruncatesToBudget(t *testing.T) {
 	if size := inlineJSONSize(t, res); size > modeltext.MaxInlineBytes {
 		t.Fatalf("search result serialized to %d bytes, over budget %d", size, modeltext.MaxInlineBytes)
 	}
-	if res["truncated"] != "true" {
-		t.Fatal("expected truncated = true")
+	if res["Truncated"] != "true" {
+		t.Fatal("expected Truncated = true")
 	}
-	if total, _ := strconv.Atoi(res["totalMatches"]); total != 2000 {
-		t.Fatalf("totalMatches = %q, want 2000", res["totalMatches"])
+	if total, _ := strconv.Atoi(res["TotalMatches"]); total != 2000 {
+		t.Fatalf("TotalMatches = %q, want 2000", res["TotalMatches"])
 	}
 
-	// 少量匹配不受影响：无 truncated 标记，且返回完整匹配行。
+	// 少量匹配不受影响：无 Truncated 标记，且返回完整匹配行。
 	res2, err := SearchInFile(context.Background(), searchInFileRequest{Path: path, Regex: "unique"})
 	if err != nil {
 		t.Fatalf("SearchInFile: %v", err)
 	}
-	if _, ok := res2["truncated"]; ok {
+	if _, ok := res2["Truncated"]; ok {
 		t.Fatal("small result should not be truncated")
 	}
 	var info matchInfo
@@ -254,7 +259,7 @@ func TestSearchInFileTruncatesToBudget(t *testing.T) {
 		t.Fatalf("unmarshal matchInfo: %v", err)
 	}
 	if info.MatchContent != "unique first line" {
-		t.Fatalf("match_content = %q, want full line %q", info.MatchContent, "unique first line")
+		t.Fatalf("MatchContent = %q, want full line %q", info.MatchContent, "unique first line")
 	}
 }
 
@@ -278,6 +283,7 @@ func TestGrepDirectoryGlobAndContext(t *testing.T) {
 	mustWrite("node_modules/pkg/index.js", []byte("needle in node_modules\n"))
 	mustWrite("bin.dat", []byte("needle\x00binary"))
 
+	// 1) 目录递归：跳过 .git、node_modules、二进制文件，返回完整匹配行
 	res, err := SearchInFile(context.Background(), searchInFileRequest{Path: dir, Regex: "needle"})
 	if err != nil {
 		t.Fatalf("Grep dir: %v", err)
@@ -299,6 +305,9 @@ func TestGrepDirectoryGlobAndContext(t *testing.T) {
 		t.Fatalf("dir grep paths = %v, want %v", gotPaths, wantPaths)
 	}
 
+	// 2) Glob 过滤 + Context 上下文窗口合并：
+	// main.go 第 3 行和第 5 行在 Context=1 下窗口 [2..4] 和 [4..6] 重叠，合并为 [2..6]；
+	// 第 9 行窗口 [8..10] 独立；sub/util.go 第 2 行窗口 [1..3]（钳位到 [1..2]）。
 	resCtx, err := SearchInFile(context.Background(), searchInFileRequest{
 		Path:    dir,
 		Regex:   "needle",
@@ -354,7 +363,7 @@ func TestGlobDoublestarAndExclusions(t *testing.T) {
 			t.Fatalf("Glob(%q): %v", pattern, err)
 		}
 		var raw []string
-		if err := json.Unmarshal([]byte(res["matches"]), &raw); err != nil {
+		if err := json.Unmarshal([]byte(res["Matches"]), &raw); err != nil {
 			t.Fatal(err)
 		}
 		out := make([]string, len(raw))
@@ -375,9 +384,90 @@ func TestGlobDoublestarAndExclusions(t *testing.T) {
 		t.Fatalf("Glob **/*.{md,ts} = %v, want [b.md sub/deep/e.ts]", got)
 	}
 	if _, err := Glob(context.Background(), globRequest{Pattern: "", Root: dir}); err == nil {
-		t.Fatal("expected error for empty pattern")
+		t.Fatal("expected error for empty Pattern")
 	}
 	if _, err := Glob(context.Background(), globRequest{Pattern: "[unclosed", Root: dir}); err == nil {
 		t.Fatal("expected error for invalid glob pattern")
+	}
+}
+
+func TestReadFileShortEscapedAndBinaryGuards(t *testing.T) {
+	dir := t.TempDir()
+
+	// 1) 65536 个空行：验证增量预算与二分收缩不会退化为 O(N^2) 重格式化，且严格在 64KB 预算内。
+	emptyLinesPath := filepath.Join(dir, "emptylines.txt")
+	if err := os.WriteFile(emptyLinesPath, []byte(strings.Repeat("\n", modeltext.MaxInlineBytes)), 0644); err != nil {
+		t.Fatal(err)
+	}
+	resEmpty, err := ReadFile(context.Background(), readFileRequest{Path: emptyLinesPath})
+	if err != nil {
+		t.Fatalf("ReadFile empty lines: %v", err)
+	}
+	if size := inlineJSONSize(t, resEmpty); size > modeltext.MaxInlineBytes {
+		t.Fatalf("empty-lines page serialized to %d bytes, over budget %d", size, modeltext.MaxInlineBytes)
+	}
+	if resEmpty["EOF"] != "false" || resEmpty["TotalLines"] != strconv.Itoa(modeltext.MaxInlineBytes) {
+		t.Fatalf("unexpected empty-lines metadata: TotalLines=%q EOF=%q", resEmpty["TotalLines"], resEmpty["EOF"])
+	}
+
+	// 2) 含大量 JSON 转义膨胀字符（< > & 序列化为 \u003c 等 6 倍膨胀）的短行文件：严格不超 64KB。
+	escapedPath := filepath.Join(dir, "escaped.html")
+	if err := os.WriteFile(escapedPath, []byte(strings.Repeat("<div>&amp;</div>\n", 4000)), 0644); err != nil {
+		t.Fatal(err)
+	}
+	resEsc, err := ReadFile(context.Background(), readFileRequest{Path: escapedPath})
+	if err != nil {
+		t.Fatalf("ReadFile escaped lines: %v", err)
+	}
+	if size := inlineJSONSize(t, resEsc); size > modeltext.MaxInlineBytes {
+		t.Fatalf("escaped-lines page serialized to %d bytes, over budget %d", size, modeltext.MaxInlineBytes)
+	}
+
+	// 3) 二进制文件在默认行模式下直接报错提示改用 Offset/Bytes 或 view，避免乱码或无换行大块内存占用。
+	binPath := filepath.Join(dir, "sample.bin")
+	if err := os.WriteFile(binPath, []byte("header\x00\x01\x02binary"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadFile(context.Background(), readFileRequest{Path: binPath}); err == nil {
+		t.Fatal("expected error when reading binary file in line mode")
+	}
+}
+
+func TestGlobBudgetAndSymlinkSafety(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "pkg")
+	if err := os.MkdirAll(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// 5500 个短路径：双层 JSON 序列化会转义所有内层双引号与路径分隔符，验证外层总字节严格 <= 64KB。
+	for i := 0; i < 5500; i++ {
+		p := filepath.Join(sub, fmt.Sprintf("f%04d.go", i))
+		if err := os.WriteFile(p, []byte("package pkg\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 指向目录的循环符号链接与悬空符号链接不得混入结果或引发死循环
+	_ = os.Symlink(dir, filepath.Join(sub, "loop.go"))
+	_ = os.Symlink(filepath.Join(dir, "missing"), filepath.Join(sub, "dangling.go"))
+
+	res, err := Glob(context.Background(), globRequest{Pattern: "**/*.go", Root: dir})
+	if err != nil {
+		t.Fatalf("Glob budget test: %v", err)
+	}
+	if size := inlineJSONSize(t, res); size > modeltext.MaxInlineBytes {
+		t.Fatalf("Glob serialized to %d bytes, over budget %d", size, modeltext.MaxInlineBytes)
+	}
+	if res["Truncated"] != "true" || res["TotalMatches"] != "5500" {
+		t.Fatalf("expected Truncated=true and TotalMatches=5500, got Truncated=%q TotalMatches=%q", res["Truncated"], res["TotalMatches"])
+	}
+
+	// 已取消的 context 立即返回错误
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := Glob(canceledCtx, globRequest{Pattern: "**/*.go", Root: dir}); err == nil {
+		t.Fatal("expected error for canceled context in Glob")
+	}
+	if _, err := SearchInFile(canceledCtx, searchInFileRequest{Path: dir, Regex: "package"}); err == nil {
+		t.Fatal("expected error for canceled context in Grep")
 	}
 }

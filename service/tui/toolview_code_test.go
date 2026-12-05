@@ -109,12 +109,12 @@ func TestCodeBlockLines(t *testing.T) {
 
 func TestToolViewWriteFileArgsContentHighlighted(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"write": {Name: "write", In: []string{"path", "content"}, Out: []string{"wrote"}},
+		"WriteFile": {Name: "WriteFile", In: []string{"Path", "Content"}, Out: []string{"BytesWritten"}},
 	})
-	// write 响应不再回显 content：参数侧 content 渲染为语法高亮代码块，
+	// WriteFile 响应不再回显 content：参数侧 Content 渲染为语法高亮代码块，
 	// 但不作为标量 kvRow 重复出现。
-	args := []byte(`{"path":"x.go","content":"func main() {\n\treturn 42\n}\n"}`)
-	out := toolView("write", args, `{"wrote":"44"}`, 120)
+	args := []byte(`{"Path":"x.go","Content":"func main() {\n\treturn 42\n}\n"}`)
+	out := toolView("WriteFile", args, `{"BytesWritten":"44"}`, 120)
 	flat := ansi.Strip(out)
 	if !strings.Contains(flat, "func main()") || !strings.Contains(flat, "return 42") {
 		t.Errorf("args-side content should be rendered as code block:\n%s", flat)
@@ -122,14 +122,15 @@ func TestToolViewWriteFileArgsContentHighlighted(t *testing.T) {
 	if strings.Count(flat, "func main()") != 1 {
 		t.Errorf("content duplicated:\n%s", flat)
 	}
-	if strings.Contains(flat, "content") {
-		t.Errorf("scalar content row should be suppressed:\n%s", flat)
+	if strings.Contains(flat, "Content") {
+		t.Errorf("scalar Content row should be suppressed:\n%s", flat)
 	}
-	if !strings.Contains(flat, "path") || !strings.Contains(flat, "wrote") {
-		t.Errorf("path/wrote rows missing:\n%s", flat)
+	if !strings.Contains(flat, "Path") || !strings.Contains(flat, "BytesWritten") {
+		t.Errorf("Path/BytesWritten rows missing:\n%s", flat)
 	}
+	// 语法高亮已应用：输出中包含 24-bit 前景色 SGR
 	if !strings.Contains(out, "\x1b[38;2;") {
-		t.Errorf("expected syntax highlighting ANSI codes in write output")
+		t.Errorf("expected syntax highlighting ANSI codes in WriteFile output")
 	}
 }
 
@@ -236,18 +237,18 @@ func TestRenderDiffBlockTruncationCountsContent(t *testing.T) {
 
 func TestToolViewWriteFileResultContent(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"write": {Name: "write", In: []string{"path", "content"}, Out: []string{"wrote"}},
+		"WriteFile": {Name: "WriteFile", In: []string{"Path", "Content"}, Out: []string{"BytesWritten"}},
 	})
 	// 响应携带 content（用户改造后的 WriteFile）：渲染为代码块，
 	// 结果行不重复展示 content 截断值
-	args := []byte(`{"Path":"x.py","content":"print(1)\nprint(2)\n"}`)
-	result := `{"wrote":20,"content":"print(1)\nprint(2)\n"}`
-	out := toolView("write", args, result, 120)
+	args := []byte(`{"Path":"x.py","Content":"print(1)\nprint(2)\n"}`)
+	result := `{"BytesWritten":20,"content":"print(1)\nprint(2)\n"}`
+	out := toolView("WriteFile", args, result, 120)
 	flat := ansi.Strip(out)
 	if !strings.Contains(flat, "print(1)") || !strings.Contains(flat, "print(2)") {
 		t.Errorf("result content not rendered as code block:\n%s", flat)
 	}
-	if !strings.Contains(flat, "wrote") || !strings.Contains(flat, "20") {
+	if !strings.Contains(flat, "BytesWritten") || !strings.Contains(flat, "20") {
 		t.Errorf("BytesWritten row missing:\n%s", flat)
 	}
 	// content 只出现一次（代码块），不出现第二次（值行）
@@ -285,17 +286,17 @@ func TestToolViewBodySectionLines(t *testing.T) {
 
 func TestToolViewReadFileContent(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"read": {Name: "read", In: []string{"path"}, Out: []string{"length"}},
+		"ReadFile": {Name: "ReadFile", In: []string{"Path"}, Out: []string{"ReadLength"}},
 	})
 	// ReadFile 响应的 Content（实际读出的内容）渲染为高亮代码块
-	result := `{"length":28,"content":"func main() {\n\treturn 42\n}\n"}`
-	out := toolView("read", []byte(`{"Path":"x.go","Bytes":1024}`), result, 120)
+	result := `{"ReadPath":"x.go","ReadLength":28,"Content":"func main() {\n\treturn 42\n}\n"}`
+	out := toolView("ReadFile", []byte(`{"Path":"x.go","Bytes":1024}`), result, 120)
 	flat := ansi.Strip(out)
 	if !strings.Contains(flat, "func main()") || !strings.Contains(flat, "return 42") {
 		t.Errorf("read content not rendered as code block:\n%s", flat)
 	}
-	if !strings.Contains(flat, "length") {
-		t.Errorf("length row missing:\n%s", flat)
+	if !strings.Contains(flat, "ReadLength") {
+		t.Errorf("ReadLength row missing:\n%s", flat)
 	}
 	if strings.Count(flat, "func main()") != 1 {
 		t.Errorf("content duplicated (%d)", strings.Count(flat, "func main()"))
@@ -304,12 +305,12 @@ func TestToolViewReadFileContent(t *testing.T) {
 
 func TestToolViewReadFileLineModeStartLine(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"read": {Name: "read", In: []string{"path", "startLine", "endLine"}, Out: []string{"startLine", "endLine", "totalLines", "eof"}},
+		"ReadFile": {Name: "ReadFile", In: []string{"Path", "StartLine", "EndLine"}, Out: []string{"StartLine", "EndLine", "TotalLines", "EOF"}},
 	})
-	// read 行模式输出：响应带 startLine 与内嵌 "10 | " 行号前缀，
+	// ReadFile 行模式输出：响应带 StartLine 与内嵌 "10 | " 行号前缀，
 	// TUI 需剥离内嵌前缀后按真实起始行号（10 起）高亮渲染，不重画 1/2/3 行号。
-	result := `{"startLine":"10","endLine":"12","totalLines":"50","eof":"false","content":"10 | func main() {\n11 | \treturn 42\n12 | }"}`
-	out := toolView("read", []byte(`{"path":"x.go","startLine":10,"endLine":12}`), result, 120)
+	result := `{"ReadPath":"x.go","StartLine":"10","EndLine":"12","TotalLines":"50","EOF":"false","Content":"10 | func main() {\n11 | \treturn 42\n12 | }"}`
+	out := toolView("ReadFile", []byte(`{"Path":"x.go","StartLine":10,"EndLine":12}`), result, 120)
 	flat := ansi.Strip(out)
 	if !strings.Contains(flat, "10  func main()") || !strings.Contains(flat, "11      return 42") || !strings.Contains(flat, "12  }") {
 		t.Errorf("real start line numbers or stripped code wrong:\n%s", flat)
@@ -321,6 +322,50 @@ func TestToolViewReadFileLineModeStartLine(t *testing.T) {
 		t.Errorf("code block should start at line 10, not line 1:\n%s", flat)
 	}
 	if !strings.Contains(out, "\x1b[38;2;") {
-		t.Errorf("expected syntax highlighting ANSI codes in read output")
+		t.Errorf("expected syntax highlighting ANSI codes in ReadFile output")
+	}
+
+	// 回归：起始行为空行或函数体内缩进行时，不得被 TrimSpace 吞掉前导空行（导致行号整体错位）或剃掉首行缩进。
+	indentedResult := `{"ReadPath":"x.go","StartLine":"10","EndLine":"12","TotalLines":"50","EOF":"false","Content":"10 | \n11 | \tif ok {\n12 | \t\treturn 1"}`
+	out2 := toolView("ReadFile", []byte(`{"Path":"x.go","StartLine":10,"EndLine":12}`), indentedResult, 120)
+	flat2 := ansi.Strip(out2)
+	if !strings.Contains(flat2, "11      if ok {") || !strings.Contains(flat2, "12          return 1") {
+		t.Errorf("leading blank line or indentation corrupted:\n%s", flat2)
+	}
+
+	firstIndented := `{"ReadPath":"x.go","StartLine":"20","EndLine":"21","TotalLines":"50","EOF":"false","Content":"20 | \t\treturn 42\n21 | \t}"}`
+	out3 := toolView("ReadFile", []byte(`{"Path":"x.go","StartLine":20,"EndLine":21}`), firstIndented, 120)
+	flat3 := ansi.Strip(out3)
+	if !strings.Contains(flat3, "20          return 42") || !strings.Contains(flat3, "21      }") {
+		t.Errorf("first-line indentation lost:\n%s", flat3)
+	}
+}
+
+func TestToolViewGrepEntryFormatAndMixedNumericSort(t *testing.T) {
+	withMappers(t, map[string]*tools.ParamMapper{
+		"Grep": {Name: "Grep", In: []string{"Path", "Regex"}, Out: nil},
+	})
+	result := `{
+		"10": "{\"Path\":\"service/engine/tools/functions/file.go\",\"StartLineNum\":200,\"EndLineNum\":200,\"MatchContent\":\"tenth match content\"}",
+		"2": "{\"Path\":\"service/engine/tools/functions/file.go\",\"StartLineNum\":42,\"EndLineNum\":42,\"MatchContent\":\"second match content\"}",
+		"0": "{\"Path\":\"service/engine/tools/functions/file.go\",\"StartLineNum\":10,\"EndLineNum\":10,\"MatchContent\":\"zeroth match content\"}",
+		"Truncated": "true",
+		"TotalMatches": "99",
+		"Note": "truncated note"
+	}`
+	out := toolView("Grep", []byte(`{"Path":".","Regex":"match"}`), result, 140)
+	flat := ansi.Strip(out)
+	// MatchContent 清晰可见，不被长 Path JSON 前缀挤出 80 字符截断窗口
+	for _, want := range []string{"zeroth match content", "second match content", "tenth match content"} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("grep match content %q missing in rendered output:\n%s", want, flat)
+		}
+	}
+	// 含 Truncated/TotalMatches/Note 元字段时，数字键依然严格按 0 -> 2 -> 10 排列
+	i0 := strings.Index(flat, "zeroth match content")
+	i2 := strings.Index(flat, "second match content")
+	i10 := strings.Index(flat, "tenth match content")
+	if !(i0 >= 0 && i0 < i2 && i2 < i10) {
+		t.Errorf("numeric sort broken when mixed with metadata keys (indices %d, %d, %d):\n%s", i0, i2, i10, flat)
 	}
 }

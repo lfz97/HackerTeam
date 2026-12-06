@@ -42,7 +42,7 @@ HackerTeam 是面向授权安全测试的 **AI 终端助手**。工作围绕可�
 - **Operator** — 唯一与用户对话的 agent，自己执行工作：持有 shell、读原始输出、构建攻击链、审核证据、定级、出最终报告；同时维护 `todo_write` 计划和长期记忆。
 - **Worker** — 一次性有界探针。它只看得到 Operator 写进 brief 的内容，没有记忆、没有 todo、没有调度权；回答一个硬问题，把证据与结论落盘后退出。
 
-Worker 不是另一套专家实现，也不是调度器的延伸：它运行在隔离会话里，但与 Operator 共享同一个 LocalExec 作业表——它起的后台任务，Operator 用 `CommandStatus` 直接能查。交互式会话（ssh、msfconsole、反弹 shell）只能由 Operator 持有。
+Worker 不是另一套专家实现，也不是调度器的延伸：它运行在隔离会话里，但与 Operator 共享同一个 LocalExec 作业表——它起的后台任务，Operator 用 `command_status` 直接能查。交互式会话（ssh、msfconsole、反弹 shell）只能由 Operator 持有。
 
 ```
 用户目标 + 当前证据
@@ -250,15 +250,15 @@ description: >-
 
 | 工具 | 功能 |
 |------|------|
-| `CommandRun` | 执行命令，最多阻塞 20 秒：期间结束就直接返回状态/退出码/输出，超时则转后台并返回任务 ID |
-| `CommandStatus` | 查询任务状态（running / done / failed / killed）；`wait_seconds` 可阻塞等到完成再返回 |
-| `CommandOutput` | 获取 stdout/stderr 输出；超过内联上限的整份落盘，只回头部预览与文件路径 |
-| `CommandIntervene` | 向进程写 stdin 或发送信号（SIGHUP / SIGINT / SIGQUIT / SIGABRT / SIGTERM / SIGKILL） |
-| `CommandKill` | 强制结束进程 |
+| `command_run` | 执行命令，最多阻塞 20 秒：期间结束就直接返回状态/退出码/输出，超时则转后台并返回任务 ID |
+| `command_status` | 查询任务状态（running / done / failed / killed）；`wait_seconds` 可阻塞等到完成再返回 |
+| `command_output` | 获取 stdout/stderr 输出；超过内联上限的整份落盘，只回头部预览与文件路径 |
+| `command_intervene` | 向进程写 stdin 或发送信号（SIGHUP / SIGINT / SIGQUIT / SIGABRT / SIGTERM / SIGKILL） |
+| `command_kill` | 强制结束进程 |
 
 > **平台说明**：PTY 在 Linux/macOS 上完整可用。Windows 原生不支持 PTY，LocalExec 会自动降级为普通管道（pipe），此时 `ssh`、`sudo`、`msfconsole` 等交互式工具无法正常工作，且 AI 操控 PowerShell 的失败率显著偏高。**使用 HackerTeam 请务必在 Linux/macOS 或 WSL 中运行。**
 
-### view — 本地图片读取（Operator 专属，需开启 `model.vision`）
+### view_image — 本地图片读取（Operator 专属，需开启 `model.vision`）
 
 多模态模型按路径读取本地图片，一次调用一张（多张图就多次调用）：
 
@@ -274,9 +274,9 @@ Operator 与 Worker 挂载同一套执行工具，并共享同一个 LocalExec �
 
 | 工具集 | 工具 | 功能 |
 |--------|------|------|
-| **FileSystem** | `LS` / `Mkdir` / `CP` / `MV` / `Glob` | 文件系统导航与操作 |
-| **FileOps** | `read` / `write` / `edit` / `Grep` / `delete` / `stat` / `diff` | 文件读写与搜索 |
-| **LocalExec** | `CommandRun` / `CommandStatus` / `CommandOutput` / `CommandIntervene` / `CommandKill` | PTY 命令管理 |
+| **FileSystem** | `list_dir` / `make_dir` / `copy_path` / `move_path` / `glob` | 文件系统导航与操作 |
+| **FileOps** | `read_file` / `write_file` / `edit_file` / `grep` / `delete_file` / `file_stat` / `diff_files` | 文件读写与搜索 |
+| **LocalExec** | `command_run` / `command_status` / `command_output` / `command_intervene` / `command_kill` | PTY 命令管理 |
 | **Skills** | 知识注入 | 按需加载 SKILL.md，内容随工具结果返回，不常驻系统提示词 |
 | **MCP** | 配置声明的工具 | 安装的 MCP server 工具，实例共享 |
 
@@ -288,7 +288,7 @@ Operator 另外挂载四组状态、调度与目标工具，Worker 一个都没�
 | memory 工具 | `memory_search` / `memory_load` / `memory_update` 等长期记忆读写 |
 | taskrun 工具 | `start_task_run` / `list_task_runs` / `get_task_run` / `wait_task_run` / `read_task_run_transcript` / `cancel_task_run` |
 | goal 工具 | `get_goal` / `create_goal` / `update_goal`，维护会话级完成定义（`/goal <objective>` 启动） |
-| `view` | 按路径读取本地图片（需 `model.vision` 开启，见上文「view」节；Worker 没有） |
+| `view_image` | 按路径读取本地图片（需 `model.vision` 开启，见上文「view_image」节；Worker 没有） |
 
 Worker 只回答一个硬问题：没有跨轮记忆、不能派活、不能向用户提问。需要历史上下文的判断、交互式会话和跨轮推进都由 Operator 自己承担。
 

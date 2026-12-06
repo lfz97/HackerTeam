@@ -1,9 +1,9 @@
 package localexec
 
 // 工具输出超过内联预算时整体落盘到 tool-outputs 目录，只内联头部预览并附上
-// 文件路径，由 agent 用 ReadFile/SearchInFile 分页取用。落盘是成功交付，
+// 文件路径，由 agent 用 read_file/grep 分页取用。落盘是成功交付，
 // 必须走正常返回值——用 error 返回会让上层丢掉整个结果。
-// 预算与序列化度量来自 modeltext 包（ReadFile、SearchInFile 共用同一套）。
+// 预算与序列化度量来自 modeltext 包（read_file、grep 共用同一套）。
 
 import (
 	"fmt"

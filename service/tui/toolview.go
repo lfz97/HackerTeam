@@ -27,17 +27,75 @@ const (
 	tabSpaces = "    "
 )
 
-// codeArgFields 工具参数中的"代码内容"字段：从参数值行摘除，避免与响应
-// content 代码块重复展示（响应为准）。
+// codeArgFields 工具参数中的"代码内容"字段：从参数值行摘除，避免与代码块重复展示；
+// write_file 去掉响应回显后，参数侧 Content 直接渲染为高亮代码块。
 var codeArgFields = map[string]string{
-	"write": "content",
+	"write_file": "content",
 }
 
 // codeResultFields 工具结果中的"代码内容"字段：渲染为高亮代码块——
-// 实际写入/读出的内容。WriteFile 响应携带小写 content；ReadFile 携带 Content。
+// 实际写入/读出的内容（含历史 write 记录回显和 read_file 输出）。
 var codeResultFields = map[string]string{
-	"write": "content",
-	"read":  "content",
+	"write_file": "content",
+	"read_file":  "content",
+}
+
+// legacyToolAliases 把旧工具名（用于 /resume 加载的历史会话）映射到当前的 snake_case 工具名。
+var legacyToolAliases = map[string]string{
+	"write":            "write_file",
+	"read":             "read_file",
+	"edit":             "edit_file",
+	"Grep":             "grep",
+	"delete":           "delete_file",
+	"stat":             "file_stat",
+	"diff":             "diff_files",
+	"LS":               "list_dir",
+	"Mkdir":            "make_dir",
+	"CP":               "copy_path",
+	"MV":               "move_path",
+	"Glob":             "glob",
+	"view":             "view_image",
+	"CommandRun":       "command_run",
+	"CommandStatus":    "command_status",
+	"CommandOutput":    "command_output",
+	"CommandIntervene": "command_intervene",
+	"CommandKill":      "command_kill",
+	"WriteFile":        "write_file",
+	"ReadFile":         "read_file",
+	"EditFile":         "edit_file",
+	"SearchInFile":     "grep",
+	"DeleteFile":       "delete_file",
+	"FileInfo":         "file_stat",
+	"Diff":             "diff_files",
+	"Copy":             "copy_path",
+	"View":             "view_image",
+}
+
+func canonicalToolName(name string) string {
+	if mapped, ok := legacyToolAliases[name]; ok {
+		return mapped
+	}
+	return name
+}
+
+func lookupParamMapper(name string) *tools.ParamMapper {
+	if m := paramMappers[name]; m != nil {
+		return m
+	}
+	if canonical := canonicalToolName(name); canonical != name {
+		return paramMappers[canonical]
+	}
+	return nil
+}
+
+func lookupField(table map[string]string, name string) string {
+	if v := table[name]; v != "" {
+		return v
+	}
+	if canonical := canonicalToolName(name); canonical != name {
+		return table[canonical]
+	}
+	return ""
 }
 
 // argPath 工具调用参数中的目标文件路径（选 lexer 用）。
@@ -118,11 +176,11 @@ func rowsFromKeys(obj map[string]any, keys []string) []kvRow {
 }
 
 // orderedKeys 键序：有 mapper 登记按登记顺序（登记为空切片则无行），
-// 无登记（MCP/未知工具）字典序兜底；纯数字键（search_in_file 的 "0"~"N"）
+// 无登记（MCP/未知工具）字典序兜底；纯数字键（grep 的 "0"~"N"）
 // 按数值排序——字典序会把 "10" 排在 "2" 前面。
 func orderedKeys(name string, obj map[string]any, in bool) []string {
 	var registered []string
-	if m := paramMappers[name]; m != nil {
+	if m := lookupParamMapper(name); m != nil {
 		if in {
 			registered = m.In
 		} else {
@@ -235,7 +293,7 @@ func resultParts(name string, result string) ([]kvRow, []textBlock) {
 		return nil, nil
 	}
 	if obj, ok := decodeJSONObject([]byte(s)); ok {
-		skip := codeResultFields[name] // 代码内容字段由 toolView 渲染为代码块，不重复
+		skip := lookupField(codeResultFields, name) // 代码内容字段由 toolView 渲染为代码块，不重复
 		var rows []kvRow
 		var blocks []textBlock
 		for _, k := range orderedKeys(name, obj, false) {
@@ -248,7 +306,7 @@ func resultParts(name string, result string) ([]kvRow, []textBlock) {
 			}
 			str := stringValue(v)
 			if expanded, ok := expandJSONList(str); ok {
-				// 值本身是 JSON 数组（ls/glob 的"JSON 套 JSON"形态）：展开成每元素一行
+				// 值本身是 JSON 数组（list_dir/glob 的"JSON 套 JSON"形态）：展开成每元素一行
 				blocks = append(blocks, textBlock{text: expanded})
 				continue
 			}
@@ -346,8 +404,8 @@ func lineWrap(line string, c color.Color) string {
 // diffHeaderVerbs 有 diff 结果的工具的块头动词（"← Edit <path>" 形式），
 // 块头承载路径后 Path 参数行被摘除。
 var diffHeaderVerbs = map[string]string{
-	"edit": "Edit",
-	"diff": "Diff",
+	"edit_file":  "Edit",
+	"diff_files": "Diff",
 }
 
 // toolView 工具块总装：头部行（▾ name）→ 参数行（most-subtle）→ 空行分段
@@ -365,17 +423,22 @@ func toolView(name string, args []byte, result string, w int) string {
 	argRowList := argRows(name, args)
 	resRows, blocks := resultParts(name, result)
 
-	// 代码内容取响应侧字段渲染为高亮代码块（响应为准）；参数侧同名字段
-	// 从参数值行摘除，避免重复展示。
-	var codeLines []string
-	if resCode := codeResultFields[name]; resCode != "" {
+	// 代码内容：优先取响应侧（如 read_file 的 content 或历史记录里 write 的 content）；
+	// write_file 现已去掉响应侧 content 回显，回退到参数侧 content 渲染高亮代码块并摘除同名参数行。
+	var resCodeLines, argCodeLines []string
+	if resCode := lookupField(codeResultFields, name); resCode != "" {
 		if obj := resultObjectOf(result); obj != nil {
 			if s, ok := obj[resCode].(string); ok && strings.TrimSpace(s) != "" {
-				codeLines = codeBlockLines(path, s, avail)
+				startLine := 1
+				if sl, hasSL := intField(obj, "start_line", "StartLine"); hasSL && sl > 0 {
+					startLine = sl
+					s = stripLineNumberPrefix(s, startLine)
+				}
+				resCodeLines = codeBlockLines(path, s, startLine, avail)
 			}
 		}
 	}
-	if codeArg := codeArgFields[name]; codeArg != "" {
+	if codeArg := lookupField(codeArgFields, name); codeArg != "" {
 		rows := argRowList[:0]
 		for _, r := range argRowList {
 			if r.key != codeArg {
@@ -383,12 +446,17 @@ func toolView(name string, args []byte, result string, w int) string {
 			}
 		}
 		argRowList = rows
+		if len(resCodeLines) == 0 && argsObj != nil {
+			if s, ok := argsObj[codeArg].(string); ok && strings.TrimSpace(s) != "" {
+				argCodeLines = codeBlockLines(path, s, 1, avail)
+			}
+		}
 	}
 
 	all := make([]kvRow, 0, len(argRowList)+len(resRows))
 	all = append(all, argRowList...)
 	all = append(all, resRows...)
-	if len(all) == 0 && len(blocks) == 0 && len(codeLines) == 0 {
+	if len(all) == 0 && len(blocks) == 0 && len(argCodeLines) == 0 && len(resCodeLines) == 0 {
 		return header
 	}
 
@@ -399,15 +467,15 @@ func toolView(name string, args []byte, result string, w int) string {
 		}
 	}
 
-	// diff 块头（← Edit <path>）与参数区 Path 行重复，一并摘除
+	// diff 块头（← Edit <path>）与参数区 path/Path 行重复，一并摘除
 	diffHeader := ""
-	if verb := diffHeaderVerbs[name]; verb != "" && path != "" {
+	if verb := lookupField(diffHeaderVerbs, name); verb != "" && path != "" {
 		for _, b := range blocks {
 			if b.isDiff {
 				diffHeader = colorText(cInfo, "← "+verb) + " " + colorText(cFgSubtle, path)
 				rows := argRowList[:0]
 				for _, r := range argRowList {
-					if r.key != "Path" {
+					if r.key != "path" && r.key != "Path" {
 						rows = append(rows, r)
 					}
 				}
@@ -418,11 +486,12 @@ func toolView(name string, args []byte, result string, w int) string {
 	}
 
 	// 体区：参数区行（暗灰竖线）→ 空行 → 结果区行（淡绿竖线）；
-	// 代码块归属结果区，接在标量行/内容块之后。
+	// 参数侧代码块（write_file）归属参数区，响应侧代码块（read_file）归属结果区。
 	var inLines, outLines []string
 	for _, r := range argRowList {
 		inLines = append(inLines, kvRowLines(r, kw, avail, cFgMostSubtle)...)
 	}
+	inLines = append(inLines, argCodeLines...)
 	for _, r := range resRows {
 		outLines = append(outLines, kvRowLines(r, kw, avail, cFgMuted)...)
 	}
@@ -432,7 +501,7 @@ func toolView(name string, args []byte, result string, w int) string {
 	for _, b := range blocks {
 		outLines = append(outLines, renderBlock(b, avail, path)...)
 	}
-	outLines = append(outLines, codeLines...)
+	outLines = append(outLines, resCodeLines...)
 
 	lines := make([]string, 0, len(inLines)+len(outLines)+2)
 	lines = append(lines, header)
@@ -447,6 +516,49 @@ func toolView(name string, args []byte, result string, w int) string {
 		lines = append(lines, lineWrap(l, cToolLineOut))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// intField 从 JSON 对象按候选键顺序提取整数（兼容数字与字符串形态，如 "start_line":"10"）。
+func intField(obj map[string]any, keys ...string) (int, bool) {
+	for _, key := range keys {
+		v, ok := obj[key]
+		if !ok || v == nil {
+			continue
+		}
+		switch n := v.(type) {
+		case float64:
+			return int(n), true
+		case string:
+			parsed, err := strconv.Atoi(strings.TrimSpace(n))
+			if err != nil {
+				continue
+			}
+			return parsed, true
+		}
+	}
+	return 0, false
+}
+
+// stripLineNumberPrefix 剥离 read_file 行模式输出的 "<num> | " 行号前缀，
+// 避免高亮器把行号当成代码词法、且防止 codeBlockLines 重复画两列行号。
+func stripLineNumberPrefix(content string, startLine int) string {
+	norm := strings.ReplaceAll(content, "\r\n", "\n")
+	norm = strings.ReplaceAll(norm, "\r", "")
+	norm = strings.TrimSuffix(norm, "\n")
+	lines := strings.Split(norm, "\n")
+	stripped := make([]string, len(lines))
+	for i, ln := range lines {
+		expected := strconv.Itoa(startLine + i)
+		trimmed := strings.TrimLeft(ln, " ")
+		if strings.HasPrefix(trimmed, expected+" | ") {
+			stripped[i] = trimmed[len(expected)+3:]
+		} else if trimmed == expected+" |" {
+			stripped[i] = ""
+		} else {
+			return content
+		}
+	}
+	return strings.Join(stripped, "\n")
 }
 
 // kvRowLines 键值行：值超宽按列硬折行（续行对齐 value 起始列，不越过

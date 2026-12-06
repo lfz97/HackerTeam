@@ -21,9 +21,9 @@ func withMappers(t *testing.T, m map[string]*tools.ParamMapper) {
 
 func TestArgRowsMapperOrder(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"edit": {Name: "edit", In: []string{"Path", "Regex"}, Out: []string{"Diff"}},
+		"edit_file": {Name: "edit_file", In: []string{"Path", "Regex"}, Out: []string{"Diff"}},
 	})
-	rows := argRows("edit", []byte(`{"Regex":"foo","Path":"a.go"}`))
+	rows := argRows("edit_file", []byte(`{"Regex":"foo","Path":"a.go"}`))
 	if len(rows) != 2 {
 		t.Fatalf("want 2 rows, got %d: %#v", len(rows), rows)
 	}
@@ -116,9 +116,9 @@ const testDiff = `--- a/x.go
 
 func TestResultPartsDiffRouting(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"edit": {Name: "edit", In: []string{"Path"}, Out: []string{"Diff"}},
+		"edit_file": {Name: "edit_file", In: []string{"path"}, Out: []string{"diff"}},
 	})
-	rows, blocks := resultParts("edit", `{"Diff":`+strconv.Quote(testDiff)+`}`)
+	rows, blocks := resultParts("edit_file", `{"diff":`+strconv.Quote(testDiff)+`}`)
 	if len(rows) != 0 || len(blocks) != 1 {
 		t.Fatalf("want 0 rows 1 block, got %d rows %d blocks", len(rows), len(blocks))
 	}
@@ -129,9 +129,9 @@ func TestResultPartsDiffRouting(t *testing.T) {
 
 func TestResultPartsLongTextRouting(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"exec": {Name: "exec", In: []string{"Cmd"}, Out: []string{"Output"}},
+		"command_run": {Name: "command_run", In: []string{"process"}, Out: []string{"output"}},
 	})
-	rows, blocks := resultParts("exec", `{"Output":"total 24\ndrwxr-xr-x 5\n-rw-r--r-- 1"}`)
+	rows, blocks := resultParts("command_run", `{"output":"total 24\ndrwxr-xr-x 5\n-rw-r--r-- 1"}`)
 	if len(rows) != 0 || len(blocks) != 1 || blocks[0].isDiff {
 		t.Fatalf("want 1 text block, got rows=%#v blocks=%#v", rows, blocks)
 	}
@@ -139,10 +139,10 @@ func TestResultPartsLongTextRouting(t *testing.T) {
 
 func TestResultPartsScalarRow(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"write": {Name: "write", In: []string{"Path"}, Out: []string{"BytesWritten"}},
+		"write_file": {Name: "write_file", In: []string{"path"}, Out: []string{"wrote"}},
 	})
-	rows, blocks := resultParts("write", `{"BytesWritten":1234}`)
-	if len(rows) != 1 || rows[0].key != "BytesWritten" || rows[0].val != "1234" || len(blocks) != 0 {
+	rows, blocks := resultParts("write_file", `{"wrote":1234}`)
+	if len(rows) != 1 || rows[0].key != "wrote" || rows[0].val != "1234" || len(blocks) != 0 {
 		t.Fatalf("want scalar row, got rows=%#v blocks=%#v", rows, blocks)
 	}
 }
@@ -199,19 +199,19 @@ func TestCleanBlock(t *testing.T) {
 
 func TestToolViewAssembly(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"edit": {Name: "edit", In: []string{"Path"}, Out: []string{"Diff"}},
+		"edit_file": {Name: "edit_file", In: []string{"path"}, Out: []string{"diff"}},
 	})
-	args := []byte(`{"Path":"service/tui/render.go"}`)
-	out := toolView("edit", args, `{"Diff":"--- a/x.go\n+++ b/x.go\n@@ -1 +1 @@\n-old\n+new"}`, 120)
+	args := []byte(`{"path":"service/tui/render.go"}`)
+	out := toolView("edit_file", args, `{"diff":"--- a/x.go\n+++ b/x.go\n@@ -1 +1 @@\n-old\n+new"}`, 120)
 	lines := strings.Split(out, "\n")
-	// header + ←Edit 块头（Path 行摘除）+ 空行 + 2 行内容（diff 头行不渲染）
+	// header + ←Edit 块头（path 行摘除）+ 空行 + 2 行内容（diff 头行不渲染）
 	if len(lines) != 5 {
 		t.Fatalf("want 5 lines, got %d:\n%s", len(lines), out)
 	}
-	if !strings.Contains(lines[0], "edit") {
+	if !strings.Contains(lines[0], "edit_file") {
 		t.Errorf("header missing tool name: %q", lines[0])
 	}
-	// ← Edit 块头携带路径；Path 参数行被摘除（去重）
+	// ← Edit 块头携带路径；path 参数行被摘除（去重）
 	if !strings.Contains(ansi.Strip(lines[1]), "← Edit") || !strings.Contains(lines[1], "render.go") {
 		t.Errorf("diff header broken: %q", lines[1])
 	}
@@ -371,9 +371,9 @@ func TestToolViewRowWrapNarrowWidth(t *testing.T) {
 
 func TestToolViewEmptyArgsResult(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{})
-	out := toolView("LS", nil, "", 120)
+	out := toolView("list_dir", nil, "", 120)
 	lines := strings.Split(out, "\n")
-	if len(lines) != 1 || !strings.Contains(lines[0], "LS") {
+	if len(lines) != 1 || !strings.Contains(lines[0], "list_dir") {
 		t.Fatalf("want header only, got:\n%s", out)
 	}
 }
@@ -427,10 +427,10 @@ func TestResultPartsListExpansion(t *testing.T) {
 
 func TestArgRowsSkipEmptyValues(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"status": {Name: "status", In: []string{"Id", "WaitSeconds"}, Out: nil},
+		"command_status": {Name: "command_status", In: []string{"id", "wait_seconds"}, Out: nil},
 	})
-	rows := argRows("status", []byte(`{"Id":"","WaitSeconds":0}`))
-	if len(rows) != 1 || rows[0].key != "WaitSeconds" {
+	rows := argRows("command_status", []byte(`{"id":"","wait_seconds":0}`))
+	if len(rows) != 1 || rows[0].key != "wait_seconds" {
 		t.Fatalf("want empty-string value skipped, got %#v", rows)
 	}
 	// 数值 0 不是空值，应保留
@@ -439,13 +439,13 @@ func TestArgRowsSkipEmptyValues(t *testing.T) {
 	}
 }
 
-func TestToolViewSearchInFileFallback(t *testing.T) {
-	// search_in_file 形态：Out 无登记（nil）→ 数字键自然排序，每条匹配一行
+func TestToolViewGrepFallback(t *testing.T) {
+	// grep 形态：Out 无登记（nil）→ 数字键自然排序，每条匹配一行
 	withMappers(t, map[string]*tools.ParamMapper{
-		"search": {Name: "search", In: []string{"Path", "Regex"}, Out: nil},
+		"grep": {Name: "grep", In: []string{"path", "regex"}, Out: nil},
 	})
 	res := `{"10":"m10","2":"m2","0":"m0"}`
-	out := toolView("search", []byte(`{"Path":"x.go","Regex":"foo"}`), res, 120)
+	out := toolView("grep", []byte(`{"path":"x.go","regex":"foo"}`), res, 120)
 	lines := strings.Split(out, "\n")
 	// header + 2 参数行 + 空行 + 3 结果行
 	if len(lines) != 7 {
@@ -456,6 +456,26 @@ func TestToolViewSearchInFileFallback(t *testing.T) {
 	}
 	if !strings.Contains(lines[4], "m0") {
 		t.Errorf("numeric order broken, first result row: %q", lines[4])
+	}
+}
+
+func TestLegacyToolAliasesForResume(t *testing.T) {
+	// 使用默认 snake_case paramMappers 时，/resume 加载的历史会话里的旧工具名仍可渲染。
+	outEdit := toolView("edit", []byte(`{"path":"a.go","old":"x","new":"y"}`), `{"diff":"--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-x\n+y"}`, 120)
+	flatEdit := ansi.Strip(outEdit)
+	if !strings.Contains(flatEdit, "← Edit a.go") || strings.Contains(flatEdit, "old") {
+		t.Fatalf("legacy edit did not use edit_file mapper/diff header:\n%s", flatEdit)
+	}
+
+	outWrite := toolView("write", []byte(`{"path":"b.go","content":"package main\n"}`), `{"wrote":"13"}`, 120)
+	flatWrite := ansi.Strip(outWrite)
+	if !strings.Contains(flatWrite, "package main") || strings.Contains(flatWrite, "content") {
+		t.Fatalf("legacy write did not suppress scalar content or render code block:\n%s", flatWrite)
+	}
+
+	collapsed := ansi.Strip(toolArgSummary("write", []byte(`{"content":"secret"}`), "", 40))
+	if collapsed != "" {
+		t.Fatalf("legacy write collapsed summary leaked content: %q", collapsed)
 	}
 }
 
@@ -477,8 +497,8 @@ func TestStringValueNoHTMLEscape(t *testing.T) {
 
 // 端到端：超长 && 命令行参数经截断后不得出现转义序列残片。
 func TestToolViewTruncationNotMidEscape(t *testing.T) {
-	args := []byte(`{"Process":"bash","Args":["-c","echo 'Hello from HyperBot!' && date && whoami && hostname"]}`)
-	out := toolView("exec", args, `{"Status":"done"}`, 120)
+	args := []byte(`{"process":"bash","args":["-c","echo 'Hello from HyperBot!' && date && whoami && hostname"]}`)
+	out := toolView("command_run", args, `{"status":"done"}`, 120)
 	flat := ansi.Strip(out)
 	if strings.Contains(flat, `\u00`) {
 		t.Errorf("escape fragment in truncated display:\n%s", flat)

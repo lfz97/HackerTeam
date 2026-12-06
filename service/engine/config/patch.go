@@ -27,5 +27,5 @@ func UpdateModelFields(path string, vals map[string]string) error {
 	if err != nil {
 		return fmt.Errorf("marshal config: %v", err)
 	}
-	return os.WriteFile(path, data, 0644)
+	return os.WriteFile(path, data, 0600)
 }

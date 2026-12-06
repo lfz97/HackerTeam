@@ -181,7 +181,7 @@ func toolArgSummary(name string, args []byte, result string, budget int) string 
 	if name == "start_task_run" {
 		return ansi.Truncate(startTaskRunSummary(obj, result), budget, "…")
 	}
-	skip := codeArgFields[name] // 代码内容字段不进摘要（展开态也不展示）
+	skip := lookupField(codeArgFields, name) // 代码内容字段不进摘要（展开态也不展示）
 	for _, r := range argRows(name, args) {
 		if r.key != skip {
 			return ansi.Truncate(compactLine(r.val), budget, "…")

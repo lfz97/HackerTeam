@@ -1,7 +1,7 @@
 ## Command Execution
 A command lifecycle toolset is available. Before invoking any tool, you must select commands appropriate for the current OS.
 
-- **Tool names are exact**: execute commands with `CommandRun`, and search file contents with `Grep`.
+- **Tool names are exact**: execute commands with `command_run`, and search file contents with `grep`.
 
 - **OS-Aware Command Selection**
   - Based on the detected OS (see Current Execution Environment above), you **must prioritize the most relevant and likely command** for the task. For example:

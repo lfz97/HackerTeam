@@ -71,10 +71,10 @@ You have the full tool set: command execution, filesystem, MCP servers, and the 
 
 ## Commands
 
-- `CommandRun` blocks for at most 20 seconds, then returns a job id and keeps running in the background.
-- For anything slower, treat the returned id as a handle: `CommandStatus` with `wait_seconds` to block a bounded amount, `CommandOutput` to read, `CommandIntervene` to write stdin or signal, `CommandKill` to stop.
-- `CommandStatus` without an id lists every job.
-- Long output is spilled to `outputFile`. Read the tail with `read offset=...` or search it with `Grep` — do not assume the inline head is the whole story.
+- `command_run` blocks for at most 20 seconds, then returns a job id and keeps running in the background.
+- For anything slower, treat the returned id as a handle: `command_status` with `wait_seconds` to block a bounded amount, `command_output` to read, `command_intervene` to write stdin or signal, `command_kill` to stop.
+- `command_status` without an id lists every job.
+- Long output is spilled to `outputFile`. Read the tail with `read_file offset=...` or search it with `grep` — do not assume the inline head is the whole story.
 
 ## Interactive sessions
 

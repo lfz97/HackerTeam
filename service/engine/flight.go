@@ -23,7 +23,7 @@ const (
 // 的状态，也就没有"读了一半算不算读过"这类坑。
 //
 // 只显示 task run，不显示 localexec 作业：命令是 Operator 自己起的，id 就在
-// CommandRun 的返回值里，CommandStatus 不带 id 时还能列全部——那是纯 pull，
+// command_run 的返回值里，command_status 不带 id 时还能列全部——那是纯 pull，
 // 不需要引擎替它记。需要提醒的是"你派出去、然后可能忘了的 Worker"。
 func (e *Engine) injectFlightStatus(ctx context.Context, status *string) {
 	if (*e).taskService == nil {

@@ -127,12 +127,12 @@ func TestRenderMemoryEntriesShowsReasoningZeroHits(t *testing.T) {
 }
 
 func TestBuildMemoryQueriesSkipsViewImageMessages(t *testing.T) {
-	// view 工具插入的图片消息是引擎生成的标记文本，不是用户表达；召回查询必须
+	// view_image 工具插入的图片消息是引擎生成的标记文本，不是用户表达；召回查询必须
 	// 落到它前面那条真正的用户输入上。
 	messages := []model.Message{
 		{Role: model.RoleUser, Content: "看一下这张截图里的报错"},
 		{Role: model.RoleAssistant, ReasoningContent: "需要读取图片确认堆栈。"},
-		{Role: model.RoleAssistant, ToolCalls: []model.ToolCall{{ID: "call-1", Function: model.FunctionDefinitionParam{Name: "view"}}}},
+		{Role: model.RoleAssistant, ToolCalls: []model.ToolCall{{ID: "call-1", Function: model.FunctionDefinitionParam{Name: "view_image"}}}},
 		{Role: model.RoleTool, ToolID: "call-1", Content: `{"Path":"a.png","Format":"png"}`},
 		{Role: model.RoleUser, Content: ViewMarkerPrefix + "1 image"},
 	}

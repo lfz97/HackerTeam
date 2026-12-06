@@ -136,10 +136,10 @@ func (e *Engine) initOperator() (*llmagent.LLMAgent, error) {
 	if (*e).taskTools != nil {
 		extra = append(extra, (*e).taskTools.All()...) // start/list/get/wait/cancel/read_task_run_transcript
 	}
-	// view 只给 Operator：图片作为当前对话的排队输入送回同一轮，Worker 没有可
+	// view_image 只给 Operator：图片作为当前对话的排队输入送回同一轮，Worker 没有可
 	// 延续的用户对话，送进去的图片消息没有归宿。
 	if modelConfig.Vision {
-		extra = append(extra, functionTools.GetViewTools()...)
+		extra = append(extra, functionTools.GetViewImageTools()...)
 	}
 	return e.buildAgent(agentSpec{
 		name:          operatorName,

@@ -108,7 +108,7 @@ func Check() (*BootEnv, error) {
 		if !os.IsNotExist(err) {
 			return nil, fmt.Errorf("failed to check config file: %w", err)
 		}
-		fd, err := os.OpenFile(env.HackerTeamConfigPath, os.O_RDWR|os.O_CREATE, 0644)
+		fd, err := os.OpenFile(env.HackerTeamConfigPath, os.O_RDWR|os.O_CREATE, 0600)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create default config file: %w", err)
 		}

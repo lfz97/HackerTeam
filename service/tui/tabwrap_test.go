@@ -24,9 +24,9 @@ func TestCompactLineExpandsTabs(t *testing.T) {
 func TestBlockWithTabsNoOverflow(t *testing.T) {
 	// 真实形态：日志行含 tab 分隔（测量低估 → 旧版不折行 → 终端越界）
 	logLine := "2026-10-13T14:07:41+08:00\tDEBUG\tprocessor/identity.go:121\tIdentity request processor: sent preprocessing event"
-	out := toolView("CommandRun",
-		[]byte(`{"Process":"bash","Args":["-c","tail"]}`),
-		`{"Id":"x","Status":"done","ExitCode":0,"Output":`+quoteJSON(logLine)+`}`,
+	out := toolView("command_run",
+		[]byte(`{"process":"bash","args":["-c","tail"]}`),
+		`{"id":"x","status":"done","exitCode":0,"output":`+quoteJSON(logLine)+`}`,
 		110)
 	padded := msgIndent.Render(out)
 	for i, ln := range strings.Split(padded, "\n") {

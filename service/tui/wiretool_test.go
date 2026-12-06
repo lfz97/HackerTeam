@@ -31,40 +31,40 @@ func engineWireToolRecord(t *testing.T, typ string, m model.Message) string {
 
 func TestWireRecordWithMetaRendersToolBlock(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
-		"write": {Name: "write", In: []string{"Path"}, Out: []string{"BytesWritten"}},
+		"write_file": {Name: "write_file", In: []string{"path"}, Out: []string{"wrote"}},
 	})
 
 	// 1) assistant 消息携带工具调用（delta 分片形态，两个片段参数按字节续接）+
 	//    2) 工具结果记录：与 engine.wireMsg 同形的 wire JSON 原样进假引擎。
-	args := `{"Path":"x.go"}`
+	args := `{"path":"x.go"}`
 	callRec1 := engineWireToolRecord(t, "delta", model.Message{
 		Role: "assistant",
 		ToolCalls: []model.ToolCall{{
 			ID:       "t1",
-			Function: model.FunctionDefinitionParam{Name: "write", Arguments: []byte(args[:4])},
+			Function: model.FunctionDefinitionParam{Name: "write_file", Arguments: []byte(args[:4])},
 		}},
 	})
 	callRec2 := engineWireToolRecord(t, "delta", model.Message{
 		Role: "assistant",
 		ToolCalls: []model.ToolCall{{
 			ID:       "t1",
-			Function: model.FunctionDefinitionParam{Name: "write", Arguments: []byte(args[4:])},
+			Function: model.FunctionDefinitionParam{Name: "write_file", Arguments: []byte(args[4:])},
 		}},
 	})
 	resultRec := engineWireToolRecord(t, "message", model.Message{
 		Role:    "tool",
 		ToolID:  "t1",
-		Content: `{"BytesWritten":44}`,
+		Content: `{"wrote":44}`,
 	})
 
 	// 3) composeView 全链路：记录进假引擎 → 默认折叠只出头部行 →
-	//    展开（点开）后完整内容（Path/x.go/BytesWritten 值）可见。
+	//    展开（点开）后完整内容（path/x.go/wrote 值）可见。
 	fake := &fakeView{records: []string{callRec1, callRec2, resultRec}}
 	ft := NewTui(fake)
 	ft.pull.width = 120
 	view, spans := ft.composeView(ft.pull)
 	flat := ansi.Strip(view)
-	if !strings.Contains(flat, "write") || !strings.Contains(flat, "x.go") {
+	if !strings.Contains(flat, "write_file") || !strings.Contains(flat, "x.go") {
 		t.Fatalf("collapsed tool header missing name/path:\n%s", flat)
 	}
 	if strings.Contains(flat, "44") {
@@ -76,7 +76,7 @@ func TestWireRecordWithMetaRendersToolBlock(t *testing.T) {
 	ft.expand.toggle("tool:2")
 	view, spans = ft.composeView(ft.pull)
 	flat = ansi.Strip(view)
-	for _, want := range []string{"write", "Path", "x.go", "44"} {
+	for _, want := range []string{"write_file", "path", "x.go", "44"} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("%q missing from expanded tool block:\n%s", want, flat)
 		}

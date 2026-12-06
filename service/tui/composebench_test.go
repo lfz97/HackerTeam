@@ -79,9 +79,9 @@ func buildSession() []string {
 	code := strings.Repeat("func handler(n int) error {\n\tif n == 0 {\n\t\treturn nil\n\t}\n\treturn handler(n - 1)\n}\n\n", 12) // ~120 行
 	output := ""
 	for i := 0; i < 60; i++ {
-		output += fmt.Sprintf("2026-10-13T12:21:%02d+08:00    DEBUG    processor/functioncall.go:2748    Executing tool WriteFile with args: {\"Path\": \"/home/lfz/hyperbot/x.go\"}\n", i%60)
+		output += fmt.Sprintf("2026-10-13T12:21:%02d+08:00    DEBUG    processor/functioncall.go:2748    Executing tool write_file with args: {\"path\": \"/home/lfz/hyperbot/x.go\"}\n", i%60)
 	}
-	thinking := strings.Repeat("用户要求自检。我需要逐项验证：环境、文件系统、记忆、定时任务。先并行调用 LS 与 Glob 获取基线，再依次测试文件读写与编辑，最后清理测试产物。\n", 30)
+	thinking := strings.Repeat("用户要求自检。我需要逐项验证：环境、文件系统、记忆、定时任务。先并行调用 list_dir 与 glob 获取基线，再依次测试文件读写与编辑，最后清理测试产物。\n", 30)
 
 	for turn := 0; turn < 20; turn++ {
 		recs = append(recs, typed("user", fmt.Sprintf("第 %d 轮：请做一次完整自检，包括环境、文件、记忆与定时任务", turn)))
@@ -89,13 +89,13 @@ func buildSession() []string {
 			Role:             "assistant",
 			ReasoningContent: thinking,
 			ToolCalls: []model.ToolCall{
-				{ID: fmt.Sprintf("t%d-a", turn), Function: model.FunctionDefinitionParam{Name: "edit", Arguments: []byte(fmt.Sprintf(`{"path":"/home/lfz/hyperbot/service/main.go","old":"x%d","new":"y%d"}`, turn, turn))}},
-				{ID: fmt.Sprintf("t%d-b", turn), Function: model.FunctionDefinitionParam{Name: "write", Arguments: []byte(fmt.Sprintf(`{"path":"/tmp/x%d.go","content":%s}`, turn, strconv.Quote(code)))}},
-				{ID: fmt.Sprintf("t%d-c", turn), Function: model.FunctionDefinitionParam{Name: "CommandRun", Arguments: []byte(fmt.Sprintf(`{"process":"bash","args":["-c","tail -n 50 log%d.log"]}`, turn))}},
+				{ID: fmt.Sprintf("t%d-a", turn), Function: model.FunctionDefinitionParam{Name: "edit_file", Arguments: []byte(fmt.Sprintf(`{"path":"/home/lfz/hyperbot/service/main.go","old":"x%d","new":"y%d"}`, turn, turn))}},
+				{ID: fmt.Sprintf("t%d-b", turn), Function: model.FunctionDefinitionParam{Name: "write_file", Arguments: []byte(fmt.Sprintf(`{"path":"/tmp/x%d.go","content":%s}`, turn, strconv.Quote(code)))}},
+				{ID: fmt.Sprintf("t%d-c", turn), Function: model.FunctionDefinitionParam{Name: "command_run", Arguments: []byte(fmt.Sprintf(`{"process":"bash","args":["-c","tail -n 50 log%d.log"]}`, turn))}},
 			},
 		}))
 		recs = append(recs, wire("message", model.Message{Role: "tool", ToolID: fmt.Sprintf("t%d-a", turn), Content: `{"diff":` + strconv.Quote(diff) + `}`}))
-		recs = append(recs, wire("message", model.Message{Role: "tool", ToolID: fmt.Sprintf("t%d-b", turn), Content: fmt.Sprintf(`{"wrote":%d,"content":%s}`, len(code), strconv.Quote(code))}))
+		recs = append(recs, wire("message", model.Message{Role: "tool", ToolID: fmt.Sprintf("t%d-b", turn), Content: fmt.Sprintf(`{"wrote":%d}`, len(code))}))
 		recs = append(recs, wire("message", model.Message{Role: "tool", ToolID: fmt.Sprintf("t%d-c", turn), Content: fmt.Sprintf(`{"status":"done","exitCode":0,"id":"p%d","output":%s}`, turn, strconv.Quote(output))}))
 		recs = append(recs, wire("message", model.Message{Role: "assistant", Content: "# 自检报告\n\n" + table.String() + "\n结论：全部正常。" + strings.Repeat(" 详细说明段落，包含中英文混合内容与 markdown 强调。", 20)}))
 	}

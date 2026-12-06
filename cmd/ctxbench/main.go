@@ -137,7 +137,7 @@ func makeTranscript(targetEstTokens int, counter model.TokenCounter) *Transcript
 					ID:   callID,
 					Type: "function",
 					Function: model.FunctionDefinitionParam{
-						Name:      "ReadFile",
+						Name:      "read_file",
 						Arguments: []byte(fmt.Sprintf(`{"path":"/data/report/round%03d.txt"}`, round)),
 					},
 				}},
@@ -167,7 +167,7 @@ func makeTranscript(targetEstTokens int, counter model.TokenCounter) *Transcript
 			Response: &model.Response{Choices: []model.Choice{{Message: model.Message{
 				Role:     model.RoleTool,
 				ToolID:   callID,
-				ToolName: "ReadFile",
+				ToolName: "read_file",
 				Content:  body,
 			}}}},
 		}, round)

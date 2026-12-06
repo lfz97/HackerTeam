@@ -110,12 +110,14 @@ func getTools(m *Manager) []tool.Tool {
 			defer ticker.Stop()
 			for {
 				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
 				case <-deadline:
 					st := m.Status(id)
 					return map[string]string{
 						"id":      id,
 						"status":  st.Status,
-						"message": "Command has been running for 20 seconds and has been switched to background execution. Please use `status` to check its running status and `output` to retrieve its output",
+						"message": "Command has been running for 20 seconds and has been switched to background execution. Please use `command_status` to check its running status and `command_output` to retrieve its output",
 					}, nil
 				case <-ticker.C:
 					if st := m.Status(id); isFinished(st) {
@@ -125,7 +127,7 @@ func getTools(m *Manager) []tool.Tool {
 			}
 		},
 		function.WithName(runToolName),
-		function.WithDescription("Execute a command built from `process` (program name) and `args` (argument array). Pick the shell for the operating system: Windows only supports `powershell` or `cmd` (e.g. `args=[\"-Command\",\"echo hello\"]`), while Unix/Linux/macOS use `bash`/`sh` (e.g. `args=[\"-c\",\"echo hello\"]`). Blocks for at most 20 seconds: if the command finishes within that window it returns the status (`status`), exit code (`exitCode`) and output (`output`) directly; if it is still running after 20 seconds it is switched to background execution and the command ID is returned, after which `CommandStatus` checks its state, `CommandOutput` fetches its output, `CommandIntervene` writes stdin or sends signals and `CommandKill` terminates it forcefully. Output larger than the inline limit is saved to a file and only a head preview is returned inline; see `outputFile` and `note` in the result."),
+		function.WithDescription("Execute a command built from `process` (program name) and `args` (argument array). Pick the shell for the operating system: Windows only supports `powershell` or `cmd` (e.g. `args=[\"-Command\",\"echo hello\"]`), while Unix/Linux/macOS use `bash`/`sh` (e.g. `args=[\"-c\",\"echo hello\"]`). Blocks for at most 20 seconds: if the command finishes within that window it returns the status (`status`), exit code (`exitCode`) and output (`output`) directly; if it is still running after 20 seconds it is switched to background execution and the command ID is returned, after which `command_status` checks its state, `command_output` fetches its output, `command_intervene` writes stdin or sends signals and `command_kill` terminates it forcefully. Output larger than the inline limit is saved to a file and only a head preview is returned inline; see `outputFile` and `note` in the result."),
 	)
 
 	statusTool := function.NewFunctionTool(
@@ -142,6 +144,8 @@ func getTools(m *Manager) []tool.Tool {
 				defer ticker.Stop()
 				for {
 					select {
+					case <-ctx.Done():
+						return nil, ctx.Err()
 					case <-deadline:
 						st := m.Status(req.Id)
 						return map[string]string{
@@ -234,7 +238,7 @@ func getTools(m *Manager) []tool.Tool {
 			return map[string]string{"id": req.Id, "msg": "no action taken; provide `input` or `signal`"}, nil
 		},
 		function.WithName(interveneToolName),
-		function.WithDescription("Write to stdin or send a signal to a running command. Windows only supports stdin and forced termination, so use `CommandKill` when you need to terminate a command."),
+		function.WithDescription("Write to stdin or send a signal to a running command. Windows only supports stdin and forced termination, so use `command_kill` when you need to terminate a command."),
 	)
 
 	killTool := function.NewFunctionTool(

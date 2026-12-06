@@ -1,13 +1,13 @@
 package localexec
 
-// 工具名统一 Command* 家族前缀，语义自解释；工具集名为空时框架不再加
+// 工具名统一 command_* 家族前缀，语义自解释；工具集名为空时框架不再加
 // LocalExec_ 前缀，这里登记的名字就是模型看到的名字（MCP 工具集仍带前缀）。
 const (
-	runToolName       = "CommandRun"
-	statusToolName    = "CommandStatus"
-	outputToolName    = "CommandOutput"
-	interveneToolName = "CommandIntervene"
-	killToolName      = "CommandKill"
+	runToolName       = "command_run"
+	statusToolName    = "command_status"
+	outputToolName    = "command_output"
+	interveneToolName = "command_intervene"
+	killToolName      = "command_kill"
 )
 
 // Mappers 由 tools 包实现（*tools.Mappers 满足本接口）；localexec 自定义同形接口，避免跨包依赖。

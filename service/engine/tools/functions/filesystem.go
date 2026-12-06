@@ -16,14 +16,14 @@ import (
 )
 
 const (
-	lsToolName    string = "LS"
-	mkdirToolName string = "Mkdir"
-	cpToolName    string = "CP"
-	mvToolName    string = "MV"
-	globToolName  string = "Glob"
+	listDirToolName  string = "list_dir"
+	makeDirToolName  string = "make_dir"
+	copyPathToolName string = "copy_path"
+	movePathToolName string = "move_path"
+	globToolName     string = "glob"
 )
 
-// fileInfo 是 LS 返回的单条目录项信息
+// fileInfo 是 ListDir 返回的单条目录项信息
 type fileInfo struct {
 	Name     string      `json:"name"`
 	Size     int64       `json:"size"`
@@ -33,7 +33,7 @@ type fileInfo struct {
 }
 
 // 列出指定目录下的文件和子目录
-func LS(ctx context.Context, req struct {
+func ListDir(ctx context.Context, req struct {
 	Path string `json:"path" jsonschema:"description=要列出文件的目录路径。默认为当前目录。"`
 }) (map[string]string, error) {
 	if req.Path == "" {
@@ -68,7 +68,7 @@ func LS(ctx context.Context, req struct {
 }
 
 // 创建目录
-func Mkdir(ctx context.Context, req struct {
+func MakeDir(ctx context.Context, req struct {
 	Path    string `json:"path" jsonschema:"description=要创建的目录路径。"`
 	Parents bool   `json:"parents" jsonschema:"description=是否自动创建父目录。默认为false。"`
 }) (map[string]string, error) {
@@ -92,7 +92,7 @@ func Mkdir(ctx context.Context, req struct {
 }
 
 // 复制文件或目录
-func Copy(ctx context.Context, req struct {
+func CopyPath(ctx context.Context, req struct {
 	Src string `json:"src" jsonschema:"description=源文件或目录路径。"`
 	Dst string `json:"dst" jsonschema:"description=目标文件或目录路径。"`
 }) (map[string]string, error) {
@@ -117,7 +117,7 @@ func Copy(ctx context.Context, req struct {
 }
 
 // 移动或重命名文件或目录
-func MV(ctx context.Context, req struct {
+func MovePath(ctx context.Context, req struct {
 	OldPath string `json:"oldPath" jsonschema:"description=要移动或重命名的文件或目录的原路径。"`
 	NewPath string `json:"newPath" jsonschema:"description=要移动或重命名的文件或目录的新路径。"`
 }) (map[string]string, error) {
@@ -207,24 +207,24 @@ func Glob(ctx context.Context, req struct {
 
 // 获取文件系统相关工具集合
 func GetFileSystemTools() []tool.Tool {
-	lstool := function.NewFunctionTool(
-		LS,
-		function.WithName(lsToolName),
+	listDirTool := function.NewFunctionTool(
+		ListDir,
+		function.WithName(listDirToolName),
 		function.WithDescription("列出指定目录下的文件和子目录"),
 	)
-	mkdirTool := function.NewFunctionTool(
-		Mkdir,
-		function.WithName(mkdirToolName),
+	makeDirTool := function.NewFunctionTool(
+		MakeDir,
+		function.WithName(makeDirToolName),
 		function.WithDescription("创建目录，支持递归创建父目录"),
 	)
-	copyTool := function.NewFunctionTool(
-		Copy,
-		function.WithName(cpToolName),
+	copyPathTool := function.NewFunctionTool(
+		CopyPath,
+		function.WithName(copyPathToolName),
 		function.WithDescription("复制文件或目录，支持跨设备复制"),
 	)
-	mvTool := function.NewFunctionTool(
-		MV,
-		function.WithName(mvToolName),
+	movePathTool := function.NewFunctionTool(
+		MovePath,
+		function.WithName(movePathToolName),
 		function.WithDescription("移动或重命名文件或目录，支持跨设备移动"),
 	)
 	globTool := function.NewFunctionTool(
@@ -232,5 +232,5 @@ func GetFileSystemTools() []tool.Tool {
 		function.WithName(globToolName),
 		function.WithDescription("按正则表达式搜索文件名，支持指定根目录和搜索深度"),
 	)
-	return []tool.Tool{lstool, mkdirTool, copyTool, mvTool, globTool}
+	return []tool.Tool{listDirTool, makeDirTool, copyPathTool, movePathTool, globTool}
 }

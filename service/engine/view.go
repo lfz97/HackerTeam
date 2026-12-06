@@ -54,22 +54,22 @@ func IsViewMarker(content string) bool {
 // requestID）。
 func viewSteerAfterTool(enqueue func(model.Message) error) tool.AfterToolCallbackStructured {
 	return func(_ context.Context, args *tool.AfterToolArgs) (*tool.AfterToolResult, error) {
-		if args == nil || args.ToolName != functionTools.ViewToolName {
+		if args == nil || args.ToolName != functionTools.ViewImageToolName {
 			return nil, nil
 		}
-		img, ok := functionTools.ParseViewResult(args.Result)
+		img, ok := functionTools.ParseViewImageResult(args.Result)
 		if !ok {
 			return nil, nil
 		}
 		data, err := os.ReadFile(img.File)
 		os.Remove(img.File) // 压缩版临时文件，读完即删（原文件不动）
 		if err != nil {
-			return &tool.AfterToolResult{CustomResult: functionTools.ViewUndelivered(err)}, nil
+			return &tool.AfterToolResult{CustomResult: functionTools.ViewImageUndelivered(err)}, nil
 		}
 		msg := model.NewUserMessage(ViewMarkerPrefix + "1 image")
 		msg.AddImageData(data, "auto", img.Format)
 		if err := enqueue(msg); err != nil {
-			return &tool.AfterToolResult{CustomResult: functionTools.ViewUndelivered(err)}, nil
+			return &tool.AfterToolResult{CustomResult: functionTools.ViewImageUndelivered(err)}, nil
 		}
 		// 成功不替换结果：工具结果原样保留。
 		return nil, nil

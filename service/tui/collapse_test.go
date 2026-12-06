@@ -309,10 +309,10 @@ func TestCollapsedLinesWithinWidth(t *testing.T) {
 			return msgIndent.Render(thinkingCollapsedView(strings.Repeat("c", 3000)))
 		}},
 		{"折叠工具行-长路径", func(w int) string {
-			return msgIndent.Render(toolCollapsedView("read", []byte(`{"path":"`+strings.Repeat("/", 200)+`f.go"}`), "", w))
+			return msgIndent.Render(toolCollapsedView("read_file", []byte(`{"path":"`+strings.Repeat("/", 200)+`f.go"}`), "", w))
 		}},
 		{"折叠工具行-长参数", func(w int) string {
-			return msgIndent.Render(toolCollapsedView("CommandRun", []byte(`{"process":"bash","args":["-c","`+strings.Repeat("x", 300)+`"]}`), "", w))
+			return msgIndent.Render(toolCollapsedView("command_run", []byte(`{"process":"bash","args":["-c","`+strings.Repeat("x", 300)+`"]}`), "", w))
 		}},
 	}
 	for _, w := range []int{120, 40} {

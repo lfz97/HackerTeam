@@ -21,7 +21,10 @@ var promptFiles embed.FS
 var reThink = regexp.MustCompile(`<think>[\s\S]*?<\/think>`)
 
 const (
-	CheckTokenThresholdPercent float64 = 0.6
+	// CheckTokenThresholdPercent 自动摘要触发水位：从 0.6 提至 0.70 减少长任务中频繁耗时摘要；
+	// 不再进一步上浮至 0.80 是因为 WithSkipRecentContext 会跳过当轮对话且 system+tools 占固定开销，
+	// 0.70 配合 pre-LLM 0.75 同步压缩护栏留出约 25%~30% 单轮爆发余量。
+	CheckTokenThresholdPercent float64 = 0.70
 	maxSummaryWords            int     = 5000
 )
 

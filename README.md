@@ -381,7 +381,7 @@ model:
   apikey: "YOUR_API_KEY"
   apitype: "openai"                     # "openai" 或 "anthropic"
   anthropicAuthHeaderTransfer: false    # true = Bearer 认证；false = X-Api-Key
-  contextwindow: 1000000                # 上下文窗口，影响自动摘要触发时机
+  contextwindow: 1000000                # 上下文窗口，影响自动摘要触发时机与工具结果压缩预算
   stream: true                          # 流式输出
   maxtokens: 25600                      # 单次请求最大生成 token 数（Claude 3.5 及更老模型需 ≤8192）
   httptimeout: 3600                     # HTTP 请求超时（秒）

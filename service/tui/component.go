@@ -81,12 +81,18 @@ func (t *TUI) recalcComponentSize() {
 	t.bottom.UpdateGap(componentWidth - lipgloss.Width(t.bottom.spinnerView()) - lipgloss.Width(t.bottom.notice))
 
 	bottomHeight := lipgloss.Height(t.bottom.View())
-	todoHeight := lipgloss.Height(t.todoText)
-	// ta.View() 含边框，实际占 ta.Height()+2 行
-	viewportHeight := t.height - lipgloss.Height(t.ta.View()) - bottomHeight - todoHeight
-	if viewportHeight < 1 {
-		viewportHeight = 1
+	todoHeight := 0
+	if t.todoText != "" {
+		todoHeight = lipgloss.Height(t.todoText)
 	}
+	// ta.View() 含边框，实际占 ta.Height()+2 行
+	maxHeight := t.height - lipgloss.Height(t.ta.View()) - bottomHeight - todoHeight
+	if maxHeight < 1 {
+		maxHeight = 1
+	}
+	// 内容未满一屏时按实际行数+1 行间距收缩（输入框紧跟消息/banner 往下长，
+	// 满屏后自动锁定在 maxHeight 吸底滚动；左右 padding 自带 .Height(t.height) 兜住整屏）。
+	viewportHeight := min(maxHeight, max(1, t.vp.TotalLineCount()+1))
 	// 改高度前先记是否贴底：todo 栏出现/变高会把视口压矮，压矮后同一 YOffset
 	// 已经不在底部，applyViewText 下一帧读到的就是"用户滚上去了"，从此不再跟随，
 	// 本轮后续消息与最终回答全部停在上屏位置之外。

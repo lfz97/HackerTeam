@@ -30,6 +30,49 @@ func TestRecalcComponentSizeKeepsBottomFollow(t *testing.T) {
 	}
 }
 
+func TestRecalcComponentSizeShrinksToContentAndCapsAtAvailable(t *testing.T) {
+	tu := NewTui(&fakeView{})
+	ta, _ := NewPrettyTextArea(90, 1, 0)
+	tu.ta = ta
+	tu.width, tu.height = 100, 30 // 对齐 Windows Terminal 默认 30 行
+
+	// 刚启动无内容：最小占 1 行
+	tu.recalcComponentSize()
+	if got := tu.vp.Height(); got != 1 {
+		t.Fatalf("empty viewport height = %d, want 1", got)
+	}
+
+	// 首屏 6 行 banner：vp 收缩到 7 行（留 1 行间距后紧接输入框），不再中间大留空
+	tu.applyViewText("\nline1\nline2\nline3\nline4\nline5")
+	tu.recalcComponentSize()
+	if got := tu.vp.Height(); got != 7 {
+		t.Fatalf("banner viewport height = %d, want 7 (6 content lines + 1 gap)", got)
+	}
+	if !tu.vp.AtBottom() || tu.vp.YOffset() != 0 {
+		t.Fatalf("banner state broken: atBottom=%v yOffset=%d", tu.vp.AtBottom(), tu.vp.YOffset())
+	}
+
+	// 内容超过一屏可用高度（30 - 3 - 1 = 26）：封顶在 26 并启用滚动
+	tu.applyViewText(strings.Repeat("msg\n", 40))
+	tu.recalcComponentSize()
+	if got := tu.vp.Height(); got != 26 {
+		t.Fatalf("full viewport height = %d, want 26", got)
+	}
+	if !tu.vp.AtBottom() {
+		t.Fatalf("full viewport lost bottom follow (offset=%d)", tu.vp.YOffset())
+	}
+
+	// 清空内容（如 /clear）后恢复收缩，整屏渲染总高仍为 t.height (30)
+	tu.applyViewText("")
+	tu.recalcComponentSize()
+	if got := tu.vp.Height(); got != 1 {
+		t.Fatalf("cleared viewport height = %d, want 1", got)
+	}
+	if screenH := strings.Count(tu.draw(), "\n") + 1; screenH != 30 {
+		t.Fatalf("full rendered frame height = %d, want 30", screenH)
+	}
+}
+
 // 宽终端全宽铺开（对齐 pi / OpenCode stretch 布局）：固定两侧 basePad = 2 列，
 // 不设 120/180 宽度封顶，其余宽度全部分配给内容列。
 func TestRecalcPaddingFullWidth(t *testing.T) {

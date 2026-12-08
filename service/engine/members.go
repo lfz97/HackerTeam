@@ -12,6 +12,7 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/agent/llmagent"
 	"trpc.group/trpc-go/trpc-agent-go/model"
 	"trpc.group/trpc-go/trpc-agent-go/model/openai"
+	"trpc.group/trpc-go/trpc-agent-go/model/tiktoken"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
@@ -69,6 +70,12 @@ func (e *Engine) buildAgent(spec agentSpec, modelConfig config.Model) (*llmagent
 	}
 	toolsets = append(toolsets, (*e).mcpToolsets...)
 
+	// tiktoken 计数器：compaction 阈值与工具结果预算判定共用；失败为 nil，fail-open
+	var tokenCounter model.TokenCounter
+	if c, err := tiktoken.New(modelConfig.Model); err == nil && c != nil {
+		tokenCounter = c
+	}
+
 	opts := []llmagent.Option{
 		llmagent.WithGenerationConfig(model.GenerationConfig{
 			MaxTokens:       &modelConfig.MaxTokens, // 最大生成 token 数，来自配置 maxtokens 字段
@@ -80,13 +87,10 @@ func (e *Engine) buildAgent(spec agentSpec, modelConfig config.Model) (*llmagent
 		llmagent.WithRefreshToolSetsOnRun(true), // 每次run刷新MCP工具列表
 		llmagent.WithAddSessionSummary(true),    // 启用上下文压缩注入
 		llmagent.WithSyncSummaryIntraRun(true),  // 在同一次对话中同步更新摘要
-		llmagent.WithEnableContextCompaction(true),
-		llmagent.WithContextCompactionToolResultMaxTokens(8192),
-		llmagent.WithContextCompactionOversizedToolResultMaxTokens(8192),
-		llmagent.WithEnableOnDemandSession(true),
 		llmagent.WithDescription(spec.description),
 		llmagent.WithGlobalInstruction(prompt),
 	}
+	opts = append(opts, contextCompactionOptions(modelConfig.ContextWindow, tokenCounter)...)
 	if spec.summaryToUser {
 		opts = append(opts, llmagent.WithSessionSummaryInjectionMode(llmagent.SessionSummaryInjectionUser))
 	}
@@ -203,4 +207,42 @@ func (e *Engine) assemblePrompt(path string) string {
 	//替代框架默认的串行执行纪律版本
 	prompt = strings.ReplaceAll(prompt, "{{TODO_PROMPT}}", functionTools.GetTodoToolPrompt())
 	return prompt
+}
+
+const (
+	// contextCompactionThresholdRatio 触发 pre-LLM 同步摘要保护（maybeCompactContextBeforeLLM）
+	// 的窗口比例；设为 0.75，略高于摘要器阈值 0.70 作为第二道同步兜底线。
+	contextCompactionThresholdRatio = 0.75
+)
+
+// compactionTokenThresholds 按模型 ContextWindow 缩放 Pass 1 / Pass 2 工具结果预算：
+//   - ≥500K（1M 档）：Pass 1=32768, Pass 2=24576——常规 <64KB 代码/日志/扫描输出（约 10K–22K tokens）
+//     零 Pass 1 KV 前缀缓存击穿，仅极端高密度大文本触发 Pass 2 首尾截断。
+//   - 128K–500K 档：Pass 1=24576, Pass 2=16384——放行常用 8K–16K 输出同时控住单轮突发风险。
+//   - ≤64K / 未知窗口：回落 8192/8192 安全基线。
+func compactionTokenThresholds(contextWindow int) (pass1MaxTokens, pass2MaxTokens int) {
+	switch {
+	case contextWindow >= 500000:
+		return 32768, 24576
+	case contextWindow >= 128000:
+		return 24576, 16384
+	default:
+		return 8192, 8192
+	}
+}
+
+func contextCompactionOptions(contextWindow int, counter model.TokenCounter) []llmagent.Option {
+	pass1MaxTokens, pass2MaxTokens := compactionTokenThresholds(contextWindow)
+	return []llmagent.Option{
+		// 保留 EnableContextCompaction(true)：除 Pass 2 首尾保护外，llmflow 依赖该开关开启
+		// pre-LLM 同步摘要兜底（maybeCompactContextBeforeLLM），关闭它会导致大任务先破窗再摘要。
+		llmagent.WithEnableContextCompaction(true),
+		llmagent.WithContextCompactionThresholdRatio(contextCompactionThresholdRatio),
+		llmagent.WithContextCompactionToolResultMaxTokens(pass1MaxTokens),
+		llmagent.WithContextCompactionOversizedToolResultMaxTokens(pass2MaxTokens),
+		// 关闭按需召回工具（session_load / session_search）：消融实验显示工具任务常规 0 调用，
+		// 而在单轮突发触发 Pass 2 时，recovery 提示反而诱发重复 session_load 放大环路。
+		llmagent.WithEnableOnDemandSession(false),
+		llmagent.WithContextCompactionTokenCounter(counter),
+	}
 }

@@ -139,9 +139,9 @@ Persistent long-term memory using SQLite. No background extractor — every writ
 HackerTeam uses three complementary mechanisms to prevent context overflow:
 
 ### 1. Session Summarization (`service/engine/session/summarizer.go` + `service/engine/members.go`)
-- `WithAddSessionSummary(true)` on both agents (Operator + Worker) enables async summary injection
-- Summarizer triggers at `CheckTokenThreshold(0.6 * contextwindow)` via `WithChecksAny` (time threshold removed — idle sessions would be compressed for no benefit)
-- `WithSkipRecent` preserves the last complete interaction cycle (from last user message to tail) from being summarized — keeps current turn intact in prompt
+- `WithAddSessionSummary(true)` on both agents (Operator + Worker) enables summary injection
+- Summarizer triggers at `WithContextThreshold(WithContextThresholdRatio(CheckTokenThresholdPercent))` (`0.70` × resolved `ContextWindow`, with `CheckTokenThresholdPercent = 0.70`) — keeps async/intra-run summarization ahead of the `0.75` pre-LLM sync compaction guard
+- `WithSkipRecentContext` preserves the last complete interaction cycle (from last user message to tail) from being summarized — keeps current turn intact in prompt
 - `WithToolResultFormatter` truncates tool results to 1000 runes (head 500 + tail 500) before entering summary model input — especially valuable for Worker tool outputs (nmap, sqlmap) that can be 50K+ tokens. Only affects summary input; original events remain intact
 - `WithSyncSummaryIntraRun(true)` on both agents — enables synchronous summary refresh between LLM loop iterations. Critical for Workers running long command chains (nmap scans, exploit attempts) where async summary may arrive too late
 - `WithSessionSummaryInjectionMode(SessionSummaryInjectionUser)` on Worker only (`summaryToUser: true`) — injects summary into the user message instead of the system message. Worker's system prompt carries the SOP, command rules and output contract; keeping the system area clean prevents the summary from competing with it
@@ -150,29 +150,29 @@ HackerTeam uses three complementary mechanisms to prevent context overflow:
 - **Worker risk**: a Worker's tool results (nmap, sqlmap, gobuster) can be 50K+ tokens each; several parallel Workers multiply that. If the summarizer's first attempt fails, the child session grows unbounded — check `HackerTeam.log` for "summary worker failed". ToolResultFormatter truncating to 1000 runes reduces but does not eliminate this; main-conversation overflow is handled by Compaction
 - Post-summary hook strips `<think>...</think>` tags from summary text
 
-### 2. Context Compaction (`service/engine/members.go`)
-- `WithEnableContextCompaction(true)` on both agents enables deterministic tool result compression before each LLM call
-- **Pass 1**: Historical tool results > 1024 tokens → replaced with placeholder (`event_id`/`tool_call_id` preserved for `session_load` recovery)
-  - Protects current invocation + `KeepRecentRequests` (default 1) most recent completed invocations
-- **Pass 2**: Any tool result > 8192 tokens → head+tail truncation with `[...N chars truncated...]` marker
-  - Applies to ALL invocations including current; gated on `OversizedToolResultMaxTokens > 0`
-  - Critical for Workers: a single nmap/sqlmap output truncated from 50K to ~16K before entering summarizer input
-- Triggers at 70% context window (`ContextCompactionThresholdRatio`, default 0.7)
+### 2. Context Compaction (`service/engine/members.go` — `contextCompactionOptions`)
+- `WithEnableContextCompaction(true)` on both agents (Operator + Worker) enables deterministic tool result compression and the pre-LLM synchronous summary fallback (`maybeCompactContextBeforeLLM`) before each LLM call
+- `WithContextCompactionTokenCounter(counter)` uses `tiktoken.New(modelConfig.Model)` (matching summarizer counting instead of default `rune/4`)
+- Pass 1 / Pass 2 thresholds scale by `modelConfig.ContextWindow` via `compactionTokenThresholds` so standard `<64KB` outputs stay intact in large windows without breaking prefix KV cache:
+  - `≥500K` (e.g. `1M`): **Pass 1 = `32,768`**, **Pass 2 = `24,576`**
+  - `128K–500K`: **Pass 1 = `24,576`**, **Pass 2 = `16,384`**
+  - `≤64K` / fallback: **Pass 1 = `8,192`**, **Pass 2 = `8,192`**
+- **Pass 1**: Historical tool results exceeding the Pass 1 budget (beyond current + `KeepRecentRequests` = 1) → replaced with `[elided]` placeholder
+- **Pass 2**: Any tool result (including current request) exceeding the Pass 2 budget → head+tail truncation with `[...N chars truncated...]` marker (especially critical for Workers with huge nmap/sqlmap outputs)
+- Triggers pre-LLM sync fallback at 75% context window (`WithContextCompactionThresholdRatio(0.75)`)
 - If still over threshold after compaction → sync `CreateSessionSummary` runs as fallback → request rebuilt
 - `ForceCleanToolNames`/`KeepToolNames` available for per-tool policy (not currently configured)
 
 ### 3. On-Demand Session (`service/engine/members.go`)
-- `WithEnableOnDemandSession(true)` on both agents gives `session_load`/`session_search` tools
-- Compacted/truncated tool results can be retrieved by `event_id` with `content_offset`/`content_limit`
-- Enables sliced loading of large outputs (e.g. read nmap port list without loading full scan)
+- `WithEnableOnDemandSession(false)` disables `session_load`/`session_search` injection on both Operator and Worker (ablation testing showed agents prefer `grep`/`read_file` with zero `session_load` calls across multi-turn tasks, while Pass 2 recovery hints could induce duplicate `session_load` amplification loops in single-turn bursts)
 
 ### Troubleshooting Context Overflow
-- **Symptom**: API error "requested X tokens exceeds maximum 1048565" (X > 1M)
+- **Symptom**: API error "requested X tokens exceeds maximum Y" (X > Y)
 - **Check**: `HackerTeam.log` for "summary worker failed" — if present, summaries are failing
 - **Verify**: `contextwindow` in config MUST be ≤ actual model limit
 - **Note**: tiktoken `cl100k_base` vs DeepSeek API token count differs ~4-7% (empirically verified) — not accurate enough to explain 2x+ discrepancies
 - **Root cause pattern**: first summary attempt fails → delta grows unbounded → cascade failure → permanent retry loop
-- **Fix priority**: (1) enable Context Compaction for tool result size control, (2) lower `CheckTokenThresholdPercent` if needed, (3) use non-reasoning model for summarization as last resort
+- **Fix priority**: (1) keep Context Compaction enabled for tool result size control, (2) lower `CheckTokenThresholdPercent` if needed, (3) use non-reasoning model for summarization as last resort
 
 ## TUI v3（整体移植自 HyperBot v3.0.0, commit 9f829f1 "优化TUI展示"）
 

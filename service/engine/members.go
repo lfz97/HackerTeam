@@ -26,7 +26,7 @@ var (
 // agentSpec 是一次 agent 装配里"有差异"的部分。
 //
 // Operator 与 Worker 共用同一套模型参数、内置工具、执行工具集、技能库和上下文
-// 压缩策略——差别只有提示词、额外工具、是否安装 goal 扩展，以及是否向 TUI 推状态。
+// 压缩策略——差别只有提示词、额外工具、是否安装 goal 扩展，以及状态栏开关。
 // 它们是同一份实现的两个实例，不是两套代码：给 Operator 加工具或改压缩参数，
 // Worker 自动同步。
 type agentSpec struct {
@@ -40,7 +40,6 @@ type agentSpec struct {
 
 	// 状态栏开关。Worker 是无记忆的一次性工人，只看时间和工作目录：
 	// 不查记忆、不读 todo、不关心在途的兄弟任务。
-	todoSink   todoTextSink
 	withTodo   bool
 	withMemory bool
 	withFlight bool
@@ -150,7 +149,6 @@ func (e *Engine) initOperator() (*llmagent.LLMAgent, error) {
 		promptPath:    "prompts/agents/operator.md",
 		description:   "Operator — owns the engagement and its outcomes: works hands-on, dispatches self-contained sub-questions to stateless Workers, and verifies what they return. Talks to the user.",
 		extraTools:    extra,
-		todoSink:      e,
 		withTodo:      true,
 		withMemory:    true,
 		withFlight:    true,

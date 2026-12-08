@@ -26,14 +26,6 @@ const (
 	memoryChannelResults = 5 // 每路 5 条，双路合计最多 10 条
 )
 
-// todoTextSink 接收渲染好的 todo 文本，供 TUI 的 TodoBar 显示。
-// 在 engine 包内声明（1 个方法），避免把 init.go 的 tuiService 胖接口渗进调用方——
-// 状态回调只需要"能把文本推给 UI"这一个能力。
-// Worker 装配时 withTodo=false：它没有 todo 工具，也不该去读 Operator 的计划。
-type todoTextSink interface {
-	SetTodoText(text string)
-}
-
 // beforeModelStatus 注入模型调用前的状态栏（时间、工作目录、内存，并按 spec 追加
 // todo 清单、相关记忆、在途任务）。Operator 全开；Worker 只留基础状态——它是一次性
 // 工人，看得到机器状态就够，不需要计划、记忆和兄弟任务的进度。
@@ -50,7 +42,7 @@ func (e *Engine) beforeModelStatus(spec agentSpec) llmagent.Option {
 			var status string
 			injectBaseStatus(ctx, &status)
 			if spec.withTodo {
-				injectTodoStatus(ctx, spec.todoSink, &status)
+				injectTodoStatus(ctx, &status)
 			}
 			if spec.withMemory {
 				injectMemoryStatus(ctx, args.Request.Messages, &status)
@@ -96,17 +88,9 @@ func injectBaseStatus(_ context.Context, status *string) {
 // 无清单时为空串不追加）。清单变化只影响尾部消息，不破坏前缀缓存；
 // 同轮内工具写入后下一跳请求即生效，上下文压缩掉历史后清单也不会丢。
 //
-// 同一份文本推两个去处：注入 prompt 的 [STATUS] 尾部，以及推给 sink 让 TodoBar 显示。
-// 因此 todo.go 不需要任何改动，也不需要渲染两份。
-//
-// ⚠️ 空串也要推给 sink：清单做完后 TodoStatusBar 返回 ""（todo_write 在全 completed
-// 时自动清空清单），TodoBar 靠这个空串把高度收回 0。只在非空时推的话，
-// bar 会永远挂着最后一版内容、高度也收不回来。
-func injectTodoStatus(ctx context.Context, sink todoTextSink, status *string) {
+// TUI 的 TodoBar 直接从消息记录（records）解析最近一次有效 todo_write 调用，不再经回调推送。
+func injectTodoStatus(ctx context.Context, status *string) {
 	todoStatus := functionTools.TodoStatusBar(ctx)
-	if sink != nil {
-		sink.SetTodoText(todoStatus)
-	}
 	if todoStatus != "" {
 		if *status != "" {
 			*status += "\n"

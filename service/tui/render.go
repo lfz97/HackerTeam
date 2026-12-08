@@ -28,6 +28,7 @@ func (t *TUI) composeView(st *pullState) (string, []blockSpan) {
 	tailReasoning := &strings.Builder{} // 流式尾段：末尾连续 delta 累积的思考/正文
 	tailContent := &strings.Builder{}
 	toolBuf := map[string]*wireToolCall{} // 工具调用缓冲（随扫描重建）
+	var todos todoTracker
 	for i, line := range recs {
 		var rec wireRecord
 		if err := json.Unmarshal([]byte(line), &rec); err != nil {
@@ -43,6 +44,7 @@ func (t *TUI) composeView(st *pullState) (string, []blockSpan) {
 				// 结果以 delta 先到时由它消费缓冲：ID 用该记录序号（重放确定性
 				// 保证后续定稿记录不会再命中缓冲，块不重复）。
 				if entry, result := takeToolResult(&m, toolBuf); entry != nil {
+					todos.onToolResult(entry.name, entry.args, result)
 					id := fmt.Sprintf("tool:%d", i)
 					blocks = append(blocks, viewBlock{id: id, text: t.toolBlock(entry, result, id, w)})
 				}
@@ -59,6 +61,7 @@ func (t *TUI) composeView(st *pullState) (string, []blockSpan) {
 			}
 			if m.Role == "tool" {
 				if entry, result := takeToolResult(&m, toolBuf); entry != nil {
+					todos.onToolResult(entry.name, entry.args, result)
 					id := fmt.Sprintf("tool:%d", i)
 					blocks = append(blocks, viewBlock{id: id, text: t.toolBlock(entry, result, id, w)})
 				}
@@ -84,6 +87,12 @@ func (t *TUI) composeView(st *pullState) (string, []blockSpan) {
 			}
 
 		} else if view := boundaryViews[rec.Type]; view != nil {
+			switch rec.Type {
+			case "slash":
+				todos.onSlash(rec.Text)
+			case "user":
+				todos.onUser()
+			}
 			// 边界记录：流式尾段先于它上屏并清空累积，再拼本块渲染。
 			// 尾段定下唯一块身份（本记录序号），不是共享伪 ID。
 			blocks = t.flushTailBlocks(blocks, tailReasoning, tailContent, w, fmt.Sprintf("think:%d", i))
@@ -97,6 +106,7 @@ func (t *TUI) composeView(st *pullState) (string, []blockSpan) {
 	if st.lastFatal != nil && st.lastFatal.Text != "" {
 		blocks = append(blocks, viewBlock{text: renderFatal(st.lastFatal.Text, st.lastFatal.Style, w)})
 	}
+	st.todo = renderTodoBar(todos.items, w)
 	return composeBlocks(blocks)
 }
 

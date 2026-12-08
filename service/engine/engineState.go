@@ -129,14 +129,6 @@ func (e *Engine) setFatal(style, text string, waitKey bool) {
 // TUI 运行期的致命路径只剩 ApplyFirstStartupConfig 的 flush 失败：
 // setFatal + return（不驻留，TUI 渲染终态），无需 park 形态。
 
-// SetTodoText 更新清单文本（满足 status.go 的 todoTextSink 消费方小接口）。
-// ⚠️ 空串也必须写入：清单全部完成后框架会返回 ""，消费端靠空串把清单栏塌回 0 行。
-func (e *Engine) SetTodoText(text string) {
-	e.mu.Lock()
-	e.todoText = text
-	e.mu.Unlock()
-}
-
 // setNotice 写入通知栏槽位（瞬时通知；文案原样存储，配色由消费端按 kind 决定）。
 func (e *Engine) setNotice(kind, text string) {
 	e.mu.Lock()

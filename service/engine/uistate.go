@@ -107,15 +107,6 @@ func (e *Engine) RunStateJSON() string {
 	return string(b)
 }
 
-// ── todo 清单 ────────────────────────────────────────────
-
-// TodoText 返回当前清单文本（多行纯文本，空串=无清单）。
-func (e *Engine) TodoText() string {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.todoText
-}
-
 // ── 通知栏槽位 ───────────────────────────────────────────
 
 // NoticeJSON 返回通知栏槽位快照 JSON（{"kind","text","setAt":RFC3339}）。

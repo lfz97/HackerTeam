@@ -17,7 +17,6 @@ type EngineView interface {
 	Version() uint64
 	Records() []string // 消息日志全量（每条一行 JSON，type 字段承载消息类型）
 	RunStateJSON() string
-	TodoText() string
 	NoticeJSON() string
 	StartupInfo() ([]string, bool)
 	SubmitInput(line string) bool
@@ -56,9 +55,6 @@ func (t *TUI) fetchVersion() uint64 { return t.engine.Version() }
 
 // fetchRecords 拉取全部消息日志记录（每条一行 JSON，按写入顺序）。
 func (t *TUI) fetchRecords() []string { return t.engine.Records() }
-
-// fetchTodoText 拉取当前清单文本（多行纯文本，空串=无清单）。
-func (t *TUI) fetchTodoText() string { return t.engine.TodoText() }
 
 // fetchNotice 组装底部通知文本：槽位在 TTL 内则显示通知，否则回落常驻 hint
 // （运行态多一条 esc 提示）。w 用于按终端宽度裁剪 hint，避免底部栏折行。

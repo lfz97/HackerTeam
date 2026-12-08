@@ -89,12 +89,11 @@ func (t *TUI) componentWidth() int {
 	return t.width - t.leftPadding - t.rightPadding
 }
 
-// recalcPadding 宽终端下内容列按 maxLayoutWidth 封顶后居中：封顶余量均分进
-// 两侧 padding，整个内容列作为整体居中（否则 viewport 左对齐会表现为
-// "右边填充比左边宽"）。须先于 applyViewText（其按 componentWidth 重排）。
+// recalcPadding 固定两侧留白（basePad = 2 列），其余宽度全部分配给内容列
+// （对齐 pi / OpenCode stretch 全宽布局：全屏不留宽黑边）。
+// 须先于 applyViewText（其按 componentWidth 重排）。
 func (t *TUI) recalcPadding() {
 	const basePad = 2
-	extra := max(0, t.width-2*basePad-maxLayoutWidth)
-	t.leftPadding = basePad + extra/2
-	t.rightPadding = basePad + extra - extra/2
+	t.leftPadding = basePad
+	t.rightPadding = basePad
 }

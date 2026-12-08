@@ -30,29 +30,27 @@ func TestRecalcComponentSizeKeepsBottomFollow(t *testing.T) {
 	}
 }
 
-// 宽终端下内容列按 maxLayoutWidth 封顶后居中：封顶余量均分到两侧 padding
-// （"最大化窗口右边填充更宽"问题的回归）。窄终端行为不变。
-func TestRecalcPaddingCentersCappedColumn(t *testing.T) {
+// 宽终端全宽铺开（对齐 pi / OpenCode stretch 布局）：固定两侧 basePad = 2 列，
+// 不设 120/180 宽度封顶，其余宽度全部分配给内容列。
+func TestRecalcPaddingFullWidth(t *testing.T) {
 	cases := []struct {
-		width    int
-		wantLeft int // 期望左 padding（允许 ±1 内的奇数余量偏差见 diff 断言）
-		wantCW   int // 期望内容列宽
+		width  int
+		wantCW int // 期望内容列宽
 	}{
-		{240, 30, 180}, // 全屏宽终端：extra=56 均分 28+28
-		{184, 2, 180},  // 恰好贴着封顶
-		{170, 2, 166},  // 介于旧 120 与新 180 之间：吃满可用列宽
-		{100, 2, 96},   // 窄终端：不足封顶，padding 不变
+		{100, 96},
+		{170, 166},
+		{184, 180},
+		{240, 236},
+		{241, 237},
+		{300, 296},
 	}
 	for _, c := range cases {
 		tt := &TUI{leftPadding: 2, rightPadding: 2}
 		tt.width = c.width
 		tt.recalcPadding()
-		if d := tt.leftPadding - tt.rightPadding; d < -1 || d > 1 {
-			t.Errorf("width=%d: paddings asymmetric beyond rounding (%d/%d)",
+		if tt.leftPadding != 2 || tt.rightPadding != 2 {
+			t.Errorf("width=%d: paddings=(%d,%d), want (2,2)",
 				c.width, tt.leftPadding, tt.rightPadding)
-		}
-		if tt.leftPadding != c.wantLeft {
-			t.Errorf("width=%d: leftPadding=%d, want %d", c.width, tt.leftPadding, c.wantLeft)
 		}
 		if got := tt.componentWidth(); got != c.wantCW {
 			t.Errorf("width=%d: componentWidth=%d, want %d", c.width, got, c.wantCW)
@@ -60,89 +58,79 @@ func TestRecalcPaddingCentersCappedColumn(t *testing.T) {
 	}
 }
 
-func TestRecalcPaddingOddExtra(t *testing.T) {
-	// 奇数余量：左右差 1（浏览器/终端 resize 常见的奇偶列宽）
-	tt := &TUI{leftPadding: 2, rightPadding: 2}
-	tt.width = 241 // extra=57
-	tt.recalcPadding()
-	if d := tt.leftPadding - tt.rightPadding; d != 0 && d != -1 && d != 1 {
-		t.Errorf("odd extra split wrong: %d/%d", tt.leftPadding, tt.rightPadding)
-	}
-	if got := tt.componentWidth(); got != 180 {
-		t.Errorf("componentWidth=%d, want 180", got)
-	}
-}
+func TestFullWidthRendering(t *testing.T) {
+	const fullW = 236 // 240 列终端扣除两侧各 2 列 padding
 
-func TestLayoutAndProseWidthSplit(t *testing.T) {
-	if got := layoutWidth(240); got != 180 {
-		t.Errorf("layoutWidth(240) = %d, want 180", got)
-	}
-	if got := proseWidth(180); got != 120 {
-		t.Errorf("proseWidth(180) = %d, want 120", got)
-	}
-	if got := proseWidth(96); got != 96 {
-		t.Errorf("proseWidth(96) = %d, want 96", got)
-	}
-
-	plain := "This is a standard prose response without fenced blocks or tables."
-	withCode := "Here is code:\n```go\nfmt.Println(\"hi\")\n```"
-	withTilde := "~~~text\nwide\n~~~"
-	withTable := "| ColA | ColB |\n| --- | --- |\n| 1 | 2 |"
-	notTable := "Choice A | Choice B -- plain sentence with pipe and dashes"
-
-	if got := bodyWidth(plain, 180); got != 120 {
-		t.Errorf("plain bodyWidth = %d, want 120", got)
-	}
-	if got := bodyWidth(withCode, 180); got != 180 {
-		t.Errorf("code-fenced bodyWidth = %d, want 180", got)
-	}
-	if got := bodyWidth(withTilde, 180); got != 180 {
-		t.Errorf("tilde-fenced bodyWidth = %d, want 180", got)
-	}
-	if got := bodyWidth(withTable, 180); got != 180 {
-		t.Errorf("table bodyWidth = %d, want 180", got)
-	}
-	if got := bodyWidth(notTable, 180); got != 120 {
-		t.Errorf("non-table pipe sentence bodyWidth = %d, want 120", got)
-	}
-
-	// Thinking & status prose stay capped at <= 120 even when w=180.
-	longSentence := strings.Repeat("alpha beta gamma delta ", 15)
+	// 纯散文、思考块、状态提示、终态消息、用户输入均在宽屏下完整利用可用列宽（突破 180 列并严格 <= fullW）。
+	longSentence := strings.Repeat("alpha beta gamma delta ", 16) // 368 cols，远超 236 列
 	for name, rendered := range map[string]string{
-		"thinking": renderThinking(longSentence, 180),
-		"warn":     warnView(longSentence, 180),
-		"error":    errView(longSentence, 180),
-		"summary":  summaryView(longSentence, 180),
-		"body":     renderBody(longSentence, 180),
+		"thinking":      renderThinking(longSentence, fullW),
+		"warn":          warnView(longSentence, fullW),
+		"error":         errView(longSentence, fullW),
+		"summary":       summaryView(longSentence, fullW),
+		"body":          renderBody(longSentence, fullW),
+		"user":          userBlock(longSentence, fullW),
+		"fatal_success": renderFatal(longSentence, "success", fullW),
+		"fatal_error":   renderFatal(longSentence, "error", fullW),
+		"fatal_plain":   renderFatal(longSentence, "", fullW),
 	} {
+		maxW := 0
 		for _, ln := range strings.Split(rendered, "\n") {
-			if w := ansi.StringWidth(ln); w > 120 {
-				t.Errorf("%s line width = %d > 120 at w=180: %q", name, w, ansi.Strip(ln))
+			lw := ansi.StringWidth(ln)
+			if lw > maxW {
+				maxW = lw
+			}
+			if lw > fullW {
+				t.Errorf("%s line width = %d > %d: %q", name, lw, fullW, ansi.Strip(ln))
 			}
 		}
+		if maxW <= 180 {
+			t.Errorf("%s did not utilize full width beyond 180 cols (max width=%d)", name, maxW)
+		}
 	}
 
-	// Markdown body with fenced code expands past 120 (up to 180) so code stays unclipped.
-	longCodeLine := "var longIdentifier = \"" + strings.Repeat("x", 115) + "\"" // ~138 cols
+	// 代码块与工具代码块在宽屏下可展开到 180 列以上而不被 120/180 截断。
+	longCodeLine := "var longIdentifier = \"" + strings.Repeat("x", 180) + "\"" // 203 cols
 	wideFence := "```go\n" + longCodeLine + "\n```"
-	bodyOut := renderBody(wideFence, 180)
+	bodyOut := renderBody(wideFence, fullW)
 	maxBodyW := 0
 	for _, ln := range strings.Split(bodyOut, "\n") {
-		if lw := ansi.StringWidth(ln); lw > maxBodyW {
+		lw := ansi.StringWidth(ln)
+		if lw > maxBodyW {
 			maxBodyW = lw
 		}
-		if lw := ansi.StringWidth(ln); lw > 180 {
-			t.Errorf("wide renderBody line width = %d > 180: %q", lw, ansi.Strip(ln))
+		if lw > fullW {
+			t.Errorf("wide renderBody line width = %d > %d: %q", lw, fullW, ansi.Strip(ln))
 		}
 	}
-	if maxBodyW <= 120 {
-		t.Errorf("wide fenced renderBody did not expand beyond 120 cols (max width=%d)", maxBodyW)
+	if maxBodyW <= 180 {
+		t.Errorf("wide fenced renderBody did not expand beyond 180 cols (max width=%d)", maxBodyW)
 	}
 
-	// Tool code block uses full 180 layout width so a 140-col line stays untruncated.
-	out := toolView("read_file", []byte(`{"path":"x.go"}`), `{"content":`+`"`+strings.ReplaceAll(longCodeLine, `"`, `\"`)+`"}`, 180)
+	out := toolView("read_file", []byte(`{"path":"x.go"}`), `{"content":`+`"`+strings.ReplaceAll(longCodeLine, `"`, `\"`)+`"}`, fullW)
 	if strings.Contains(ansi.Strip(out), "…") {
-		t.Errorf("138-col code line should not truncate at w=180:\n%s", ansi.Strip(out))
+		t.Errorf("203-col code line should not truncate at w=%d:\n%s", fullW, ansi.Strip(out))
+	}
+
+	// composeView 端到端链路使用 st.width 全宽而不设 120/180 封顶。
+	fake := &fakeView{records: []string{
+		`{"type":"message","msg":{"role":"assistant","content":"` + longSentence + `"}}`,
+	}}
+	tu := NewTui(fake)
+	tu.pull.width = fullW
+	view, _ := tu.composeView(tu.pull)
+	maxComposeW := 0
+	for _, ln := range strings.Split(view, "\n") {
+		lw := ansi.StringWidth(ln)
+		if lw > maxComposeW {
+			maxComposeW = lw
+		}
+		if lw > fullW {
+			t.Errorf("composeView line width = %d > %d: %q", lw, fullW, ansi.Strip(ln))
+		}
+	}
+	if maxComposeW <= 180 {
+		t.Errorf("composeView did not expand beyond 180 cols (max width=%d)", maxComposeW)
 	}
 }
 

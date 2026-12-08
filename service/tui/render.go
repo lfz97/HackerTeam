@@ -23,7 +23,7 @@ func (t *TUI) composeView(st *pullState) (string, []blockSpan) {
 	if st.bannerDone {
 		blocks = append(blocks, viewBlock{text: strings.Trim(st.banner, "\n")})
 	}
-	w := layoutWidth(st.width)
+	w := st.width
 
 	tailReasoning := &strings.Builder{} // 流式尾段：末尾连续 delta 累积的思考/正文
 	tailContent := &strings.Builder{}
@@ -105,20 +105,14 @@ func (t *TUI) composeView(st *pullState) (string, []blockSpan) {
 // slashView 斜杠回显：单行弱化文本，无宽度概念（参数仅为对齐签名）。
 func slashView(text string, _ int) string { return slashEcho(text) }
 
-// warnView 警告块：清洗折行上色后统一 msgIndent 左缩进（纯文本封顶 120 列）。
-func warnView(text string, w int) string {
-	return msgIndent.Render(warnText(text, proseWidth(w)-msgIndentW))
-}
+// warnView 警告块：清洗折行上色后统一 msgIndent 左缩进。
+func warnView(text string, w int) string { return msgIndent.Render(warnText(text, w-msgIndentW)) }
 
-// errView 错误块：ERROR 徽章 + 折行正文，统一 msgIndent 左缩进（纯文本封顶 120 列）。
-func errView(text string, w int) string {
-	return msgIndent.Render(errText(text, proseWidth(w)-msgIndentW))
-}
+// errView 错误块：ERROR 徽章 + 折行正文，统一 msgIndent 左缩进。
+func errView(text string, w int) string { return msgIndent.Render(errText(text, w-msgIndentW)) }
 
-// summaryView 摘要块：summary generated 头 + 折行正文，统一 msgIndent 左缩进（纯文本封顶 120 列）。
-func summaryView(text string, w int) string {
-	return msgIndent.Render(summaryText(text, proseWidth(w)-msgIndentW))
-}
+// summaryView 摘要块：summary generated 头 + 折行正文，统一 msgIndent 左缩进。
+func summaryView(text string, w int) string { return msgIndent.Render(summaryText(text, w-msgIndentW)) }
 
 // boundaryViews 边界记录（自描述文本型：user/slash/warn/error/summary）的
 // 渲染分发表。共同形态：流式尾段先于边界记录上屏（flushTailBlocks），再拼本块。
@@ -167,9 +161,9 @@ func takeToolResult(m *model.Message, toolBuf map[string]*wireToolCall) (*wireTo
 
 // renderThinking 思考块：弱化左竖线 + 弱化文本（quote 风格）。
 // reasoning 是思考散文，不走 glamour（结构化 markdown 无增益，纯文本渲染
-// 成本也低一个量级）；样式的 Width 负责软换行，并按 proseWidth 封顶 120 列。
+// 成本也低一个量级）；样式的 Width 负责软换行，行宽不超 viewport。
 func renderThinking(r string, w int) string {
-	gw := proseWidth(w) - msgIndentW - thinkingFrameW
+	gw := w - msgIndentW - thinkingFrameW
 	if gw < 10 {
 		gw = 10
 	}
@@ -179,7 +173,7 @@ func renderThinking(r string, w int) string {
 // userBlock 用户消息：primary 左线 + markdown 渲染。保留换行，
 // 避免渲染后与输入时所见不一致。
 func userBlock(text string, w int) string {
-	gw := bodyWidth(text, w) - userBarFrameW
+	gw := w - userBarFrameW
 	if gw < 10 {
 		gw = 10
 	}
@@ -202,45 +196,11 @@ const thinkingFrameW = 2
 // userBarFrameW 用户消息左线占宽：边框(1) + 内边距(1)。
 const userBarFrameW = 2
 
-// bodyWidth 按正文内容决定渲染列宽：纯文字对话保持 maxProseWidth（120）舒适行长；
-// 一旦包含围栏代码块或 Markdown 表格，自动放开到外层容器宽 w（最高 maxLayoutWidth=180）。
-func bodyWidth(content string, w int) int {
-	if hasWideMarkdown(content) {
-		return w
-	}
-	return proseWidth(w)
-}
-
-func hasWideMarkdown(content string) bool {
-	if strings.Contains(content, "```") || strings.Contains(content, "~~~") {
-		return true
-	}
-	for _, ln := range strings.Split(content, "\n") {
-		if isMarkdownTableSep(ln) {
-			return true
-		}
-	}
-	return false
-}
-
-func isMarkdownTableSep(line string) bool {
-	trimmed := strings.TrimSpace(line)
-	if !strings.Contains(trimmed, "|") || !strings.Contains(trimmed, "-") {
-		return false
-	}
-	for _, r := range trimmed {
-		switch r {
-		case '|', '-', ':', ' ', '\t':
-		default:
-			return false
-		}
-	}
-	return true
-}
-
 // renderBody 用 glamour 渲染助手正文，ANSI 输出直接进 viewport。
+// 宽度预算扣 msgIndent 的 2 列：glamour 按 w-2 排版，加缩进正好 w，
+// 行宽不超 viewport、避免终端自行硬换行。
 func renderBody(content string, w int) string {
-	gw := bodyWidth(content, w) - msgIndentW
+	gw := w - msgIndentW
 	if gw < 10 {
 		gw = 10
 	}
@@ -305,16 +265,15 @@ func composeHint(running bool, w int) string {
 }
 
 // renderFatal 把终态消息按样式上色并折行（引擎只存语义原文与 style 字符串）。
-// 终态无 msgIndent，宽度预算按 proseWidth 封顶 120 列。
+// 终态无 msgIndent，宽度预算为整行 w。
 // "exit"（/exit 终态）无文案、不再走这里渲染。
 func renderFatal(text, style string, w int) string {
-	pw := proseWidth(w)
 	if style == "success" {
-		return successText(text, pw)
+		return successText(text, w)
 	} else if style == "error" {
-		return errText(text, pw)
+		return errText(text, w)
 	} else {
-		return wrapStatusText(text, pw)
+		return wrapStatusText(text, w)
 	}
 }
 

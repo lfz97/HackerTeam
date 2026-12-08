@@ -45,32 +45,6 @@ var (
 	cDiffDelGutBg = lipgloss.Color("#332929")
 )
 
-const (
-	// maxLayoutWidth 整屏主内容列（视口/输入框/横幅/底栏/代码块/diff/表格）的最大列宽：
-	// 全屏宽终端下适度收窄两侧留白，兼顾大屏信息密度与居中呼吸感。
-	maxLayoutWidth = 180
-
-	// maxProseWidth 纯文字段落（思考块、告警/报错/摘要、不含表格/代码块的正文）
-	// 的最大可读列宽（crush 同款行长上限，避免超宽屏单行文字过长影响扫读）。
-	maxProseWidth = 120
-)
-
-// layoutWidth 容器与宽内容块（代码/diff/表格/工具输出）的可用列宽。
-func layoutWidth(w int) int {
-	if w > maxLayoutWidth {
-		return maxLayoutWidth
-	}
-	return w
-}
-
-// proseWidth 纯文字块的可读列宽（在可用宽度 w 内不超过 maxProseWidth）。
-func proseWidth(w int) int {
-	if w > maxProseWidth {
-		return maxProseWidth
-	}
-	return w
-}
-
 // ── 消息块样式 ─────────────────────────────────────────
 
 // msgIndent 助手侧消息块的统一左缩进（crush AssistantBlurred：PaddingLeft(2)，

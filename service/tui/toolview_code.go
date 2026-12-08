@@ -17,7 +17,7 @@ import (
 
 // codeStyle 构建工具代码块共用的 chroma 配色主题。
 var codeStyle = sync.OnceValue(func() *chroma.Style {
-	s, _ := chroma.NewStyle("hyperbot", chroma.StyleEntries{
+	s, _ := chroma.NewStyle("hackerteam", chroma.StyleEntries{
 		chroma.Text:          "#BFBCC8",
 		chroma.Comment:       "#605F6B",
 		chroma.Keyword:       "#00A4FF",

@@ -19,13 +19,6 @@ const (
 )
 
 const (
-	FatalPlain   = "plain"
-	FatalError   = "error"
-	FatalSuccess = "success"
-	FatalExit    = "exit"
-)
-
-const (
 	NoticeNone            = "none"
 	NoticeNewConversation = "new_conversation"
 	NoticeCancelled       = "cancelled"
@@ -42,16 +35,13 @@ const (
 
 // Fatal 表示进程不可恢复的终态错误描述。
 type Fatal struct {
-	Text    string `json:"text"`
-	Style   string `json:"style"`
-	WaitKey bool   `json:"waitKey"`
+	Text string `json:"text"`
 }
 
 // RunState 表示引擎向 TUI 暴露的运行态快照。
 type RunState struct {
-	Running  bool   `json:"running"`
-	Retrying bool   `json:"retrying"`
-	Fatal    *Fatal `json:"fatal"`
+	Running bool   `json:"running"`
+	Fatal   *Fatal `json:"fatal"`
 }
 
 // notice 表示带时间戳的通知栏槽位（TUI 侧按 SetAt 计算显示 TTL）。
@@ -79,9 +69,8 @@ func (e *Engine) Records() []string {
 func (e *Engine) RunStateJSON() string {
 	e.mu.Lock()
 	rs := RunState{
-		Running:  e.runState.Running,
-		Retrying: e.retry.retrying,
-		Fatal:    e.runState.Fatal,
+		Running: e.runState.Running,
+		Fatal:   e.runState.Fatal,
 	}
 	e.mu.Unlock()
 	b, err := json.Marshal(rs)

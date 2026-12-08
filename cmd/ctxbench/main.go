@@ -368,7 +368,6 @@ func runSummaryArm(cfg config.Model, tr *Transcript, counter model.TokenCounter,
 		text      string
 	}
 	var summaries []summLog
-	checkFrom := 0
 	for i := 0; i < len(tr.Events); i++ {
 		sess.Events = tr.Events[:i+1]
 		isRoundEnd := i+1 == len(tr.Events) || tr.RoundOfEvent[i+1] != tr.RoundOfEvent[i]
@@ -377,21 +376,17 @@ func runSummaryArm(cfg config.Model, tr *Transcript, counter model.TokenCounter,
 		}
 		if summr.ShouldSummarize(sess) {
 			fmt.Printf("    [summary@%.2f] 触发 @事件%d/%d (轮%d)\n", thresholdPct, i+1, len(tr.Events), tr.RoundOfEvent[i])
-			before := len(sess.Events)
 			start := time.Now()
 			text, err := summr.Summarize(ctx, sess)
 			if err != nil {
 				fmt.Printf("    [summary@%.2f] Summarize 失败: %v\n", thresholdPct, err)
 				r.Notes += fmt.Sprintf("summarize-error@ev%d: %v; ", i+1, err)
 			} else {
-				_ = before
 				summaries = append(summaries, summLog{atEvent: i + 1, text: text})
 				fmt.Printf("    [summary@%.2f] 完成 (%.0fs, %d 字符)\n", thresholdPct, time.Since(start).Seconds(), len([]rune(text)))
-				checkFrom = i + 1
 			}
 		}
 	}
-	_ = checkFrom
 
 	lastSummary := ""
 	if len(summaries) > 0 {
@@ -406,9 +401,8 @@ func runSummaryArm(cfg config.Model, tr *Transcript, counter model.TokenCounter,
 	r.SummaryCalls = len(summaries)
 	r.FinalCtxTokens = tokens
 	r.Notes += fmt.Sprintf("boundary=ev%d, tail=%d events, facts_in_tail=%d; ", boundary, len(tail), countFactsIn(tr.Facts, boundary))
-	calls, pt, ct := cm.stats()
+	_, pt, ct := cm.stats()
 	r.PromptTokens, r.CompletionTok = pt, ct
-	_ = calls
 	return r
 }
 
@@ -471,7 +465,7 @@ func runCompactionArm(tr *Transcript, counter model.TokenCounter, budget int) Ar
 				tokens, _ = counter.CountTokens(ctx, model.Message{Content: content})
 			}
 			if budget > 0 && !inLastRound && tokens > budget {
-				content = "[Tool result omitted from raw history; use session_load to recover]"
+				content = "[Tool result omitted from raw history]"
 			}
 			b.WriteString("\n" + content)
 		}
@@ -626,7 +620,7 @@ func runComboWithCompaction(cfg config.Model, tr *Transcript, counter model.Toke
 			if m.ToolID != "" {
 				n, _ := counter.CountTokens(ctx, m)
 				if budget > 0 && tr.RoundOfEvent[boundary+i] < lastRound && n > budget {
-					content = "[Tool result omitted from raw history; use session_load to recover]"
+					content = "[Tool result omitted from raw history]"
 				}
 			}
 			b.WriteString("\n" + content)

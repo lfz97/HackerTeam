@@ -81,7 +81,6 @@ func TestRecalcPaddingFullWidth(t *testing.T) {
 	for _, c := range cases {
 		tt := &TUI{leftPadding: 2, rightPadding: 2}
 		tt.width = c.width
-		tt.recalcPadding()
 		if tt.leftPadding != 2 || tt.rightPadding != 2 {
 			t.Errorf("width=%d: paddings=(%d,%d), want (2,2)",
 				c.width, tt.leftPadding, tt.rightPadding)
@@ -97,15 +96,13 @@ func TestFullWidthRendering(t *testing.T) {
 
 	longSentence := strings.Repeat("alpha beta gamma delta ", 16)
 	for name, rendered := range map[string]string{
-		"thinking":      renderThinking(longSentence, fullW),
-		"warn":          warnView(longSentence, fullW),
-		"error":         errView(longSentence, fullW),
-		"summary":       summaryView(longSentence, fullW),
-		"body":          renderBody(longSentence, fullW),
-		"user":          userBlock(longSentence, fullW),
-		"fatal_success": renderFatal(longSentence, "success", fullW),
-		"fatal_error":   renderFatal(longSentence, "error", fullW),
-		"fatal_plain":   renderFatal(longSentence, "", fullW),
+		"thinking": renderThinking(longSentence, fullW),
+		"warn":     warnView(longSentence, fullW),
+		"error":    errView(longSentence, fullW),
+		"summary":  summaryView(longSentence, fullW),
+		"body":     renderBody(longSentence, fullW),
+		"user":     userBlock(longSentence, fullW),
+		"fatal":    renderFatal(longSentence, fullW),
 	} {
 		maxW := 0
 		for _, ln := range strings.Split(rendered, "\n") {

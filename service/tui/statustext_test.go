@@ -39,11 +39,10 @@ func TestErrTextChineseHardwraps(t *testing.T) {
 	assertNoWideLine(t, errText(text, 40), 40)
 }
 
-func TestWarnSummarySuccessWrap(t *testing.T) {
+func TestWarnSummaryWrap(t *testing.T) {
 	text := strings.Repeat("skill load failed: ", 20)
 	assertNoWideLine(t, warnText(text, 50), 50)
 	assertNoWideLine(t, summaryText(text, 50), 50)
-	assertNoWideLine(t, successText(text, 50), 50)
 	if !strings.Contains(summaryText(text, 50), "summary generated:") {
 		t.Fatalf("summary header lost")
 	}

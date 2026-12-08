@@ -5,6 +5,13 @@ import (
 	"testing"
 )
 
+// setRunning 直接设置运行状态，仅供测试模拟忙碌态。
+func (e *Engine) setRunning(running bool) {
+	e.mu.Lock()
+	e.runState.Running = running
+	e.mu.Unlock()
+}
+
 func noticeKind(t *testing.T, e *Engine) string {
 	t.Helper()
 	var n struct {
@@ -16,7 +23,7 @@ func noticeKind(t *testing.T, e *Engine) string {
 	return n.Kind
 }
 
-func TestNewConversationResetsSessionKeepsRecords(t *testing.T) {
+func TestNewConversationResetsSessionAndRecords(t *testing.T) {
 	e := &Engine{}
 	e.appendTyped(RecUser, "old message")
 	before := e.Version()
@@ -25,24 +32,25 @@ func TestNewConversationResetsSessionKeepsRecords(t *testing.T) {
 		t.Fatal("NewConversation must succeed when idle")
 	}
 	recs := e.Records()
-	if len(recs) != 2 {
-		t.Fatalf("NewConversation must keep old records and append /new, got %d: %v", len(recs), recs)
+	if len(recs) != 1 {
+		t.Fatalf("NewConversation must clear old records and leave only /new, got %d: %v", len(recs), recs)
 	}
-	var last struct {
+	var only struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	}
-	if err := json.Unmarshal([]byte(recs[1]), &last); err != nil {
+	if err := json.Unmarshal([]byte(recs[0]), &only); err != nil {
 		t.Fatalf("slash record json: %v", err)
 	}
-	if last.Type != RecSlash || last.Text != "/new" {
-		t.Fatalf("last record=%+v, want slash /new", last)
+	if only.Type != RecSlash || only.Text != "/new" {
+		t.Fatalf("record=%+v, want slash /new", only)
 	}
-	if e.Version() != before+1 {
-		t.Fatalf("NewConversation must bump version once: before=%d after=%d", before, e.Version())
+	// 清屏与追加 /new 各递增一次版本
+	if e.Version() != before+2 {
+		t.Fatalf("NewConversation must bump version twice: before=%d after=%d", before, e.Version())
 	}
-	if e.SessionId == "" || e.RequestId == "" {
-		t.Fatal("/new must reset session/request ids")
+	if e.SessionId == "" {
+		t.Fatal("/new must reset the session id")
 	}
 	if got := noticeKind(t, e); got != NoticeNewConversation {
 		t.Fatalf("notice kind=%q, want %q", got, NoticeNewConversation)

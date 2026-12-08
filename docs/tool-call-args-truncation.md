@@ -171,7 +171,7 @@ llmagent.WithGenerationConfig(generationConfig((*(*e).Config_p).Model)),
 ```go
 // 检测输出截断：撞 max_tokens 上限时 finish_reason=length，tool call 参数可能已被截断
 if !response.IsPartial && Choice.FinishReason != nil && *Choice.FinishReason == "length" {
-    (*e).tui.PrintToMsgView(pretty.TErrorF("⚠ 模型输出达到 max_tokens 上限被截断，本次工具调用参数可能不完整！\n"), false)
+    (*e).appendTyped(RecWarn, "model output hit the max_tokens ceiling; the last tool-call arguments may be incomplete")
 }
 ```
 

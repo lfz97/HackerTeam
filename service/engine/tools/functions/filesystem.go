@@ -117,14 +117,14 @@ func CopyPath(ctx context.Context, req struct {
 
 // MovePath 移动或重命名文件或目录，支持跨设备降级复制删除。
 func MovePath(ctx context.Context, req struct {
-	OldPath string `json:"oldPath" jsonschema:"description=要移动或重命名的文件或目录的原路径。"`
-	NewPath string `json:"newPath" jsonschema:"description=要移动或重命名的文件或目录的新路径。"`
+	OldPath string `json:"old_path" jsonschema:"description=要移动或重命名的文件或目录的原路径。"`
+	NewPath string `json:"new_path" jsonschema:"description=要移动或重命名的文件或目录的新路径。"`
 }) (map[string]string, error) {
 	if req.OldPath == "" || req.NewPath == "" {
-		return nil, errors.New("`oldPath` and `newPath` can't be empty!")
+		return nil, errors.New("`old_path` and `new_path` can't be empty!")
 	}
 	if req.OldPath == req.NewPath {
-		return nil, errors.New("`oldPath` and `newPath` can't be the same!")
+		return nil, errors.New("`old_path` and `new_path` can't be the same!")
 	}
 	if err := os.Rename(req.OldPath, req.NewPath); err == nil {
 		return map[string]string{
@@ -145,7 +145,8 @@ func MovePath(ctx context.Context, req struct {
 		return nil, fmt.Errorf("source was moved but could not be removed: %w", err)
 	}
 	return map[string]string{
-		"moved": fmt.Sprintf("%s → %s", req.OldPath, req.NewPath),
+		"old_path": req.OldPath,
+		"new_path": req.NewPath,
 	}, nil
 }
 

@@ -103,7 +103,7 @@ func compressionNote(origW, origH, w, h int, srcFormat string, origBytes, outByt
 
 // writeTempImage 将压缩图片写入系统临时文件（由回调读取后删除）。
 func writeTempImage(data []byte, format string) (string, error) {
-	f, err := os.CreateTemp("", "hyperbot-view-*."+format)
+	f, err := os.CreateTemp("", "hackerteam-view-*."+format)
 	if err != nil {
 		return "", err
 	}

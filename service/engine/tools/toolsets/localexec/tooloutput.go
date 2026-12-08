@@ -17,7 +17,7 @@ const (
 	previewBytes   = 2 << 10
 	spillDirName   = "tool-outputs"
 	spillMaxAge    = 24 * time.Hour
-	// 须与 engine 的 outputDir 常量保持一致
+	// 须与 engine 的 outputDir / toolOutputDir 常量保持一致
 	engineOutputDirName = "output"
 	spillExt            = ".output" // GC 只认此后缀
 	spillTimeLayout     = "20060102-150405"

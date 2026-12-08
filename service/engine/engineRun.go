@@ -9,11 +9,6 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/model"
 )
 
-type AgentError struct {
-	Error     error
-	ErrorType string
-}
-
 // turn 执行单轮对话并处理自动重试退避与取消收尾。
 func (e *Engine) turn(prompt string, reqID string) {
 	// defer endTurn 确保框架 panic 时也能复位运行状态并清理重试瞬态
@@ -26,8 +21,7 @@ func (e *Engine) turn(prompt string, reqID string) {
 			return
 		}
 		// 同一 turn 的重试沿用相同 reqID；失败 run 返回前已注销，不会冲突
-		err := e.agentRunOnce(context.Background(), prompt, reqID)
-		if err == nil {
+		if e.agentRunOnce(context.Background(), prompt, reqID) {
 			// Cancel 会取消 ctx 并掐断完成事件投递，依赖 cancelRequested 兜底发出取消通知
 			if e.consumeCancelRequested() {
 				(*e).setNotice(NoticeCancelled, "")
@@ -36,11 +30,11 @@ func (e *Engine) turn(prompt string, reqID string) {
 		}
 		n, exhausted := (*e).retryFail()
 		if exhausted {
-			(*e).appendTyped("error", fmt.Sprintf("failed %d times in a row, auto-retry stopped. Check network/config and try again.", n))
+			(*e).appendTyped(RecError, fmt.Sprintf("failed %d times in a row, auto-retry stopped. Check network/config and try again.", n))
 			return
 		}
 		// 退避前记录提示，避免等待期间无界面反馈
-		(*e).appendTyped("warn", fmt.Sprintf("retrying in %ds (attempt %d/%d)...", (*e).retryBackoff()/time.Second, n, (*e).retryLimit()))
+		(*e).appendTyped(RecWarn, fmt.Sprintf("retrying in %ds (attempt %d/%d)...", (*e).retryBackoff()/time.Second, n, (*e).retryLimit()))
 		if !e.retrySleep((*e).retryBackoff()) {
 			(*e).setNotice(NoticeCancelled, "")
 			return
@@ -69,8 +63,8 @@ func (e *Engine) retrySleep(d time.Duration) bool {
 	}
 }
 
-// agentRunOnce 执行单次 Runner 调用并将流式事件与错误转发至消息日志。
-func (e *Engine) agentRunOnce(Ctx context.Context, userPrompt string, reqID string) *AgentError {
+// agentRunOnce 执行单次 Runner 调用并将流式事件与错误转发至消息日志，返回该次运行是否正常结束。
+func (e *Engine) agentRunOnce(Ctx context.Context, userPrompt string, reqID string) bool {
 	eventChan, err := (*(*e).AgentRunner_p).Runner.Run(
 		Ctx,
 		e.config.snapshot().User.UserID,
@@ -87,22 +81,16 @@ func (e *Engine) agentRunOnce(Ctx context.Context, userPrompt string, reqID stri
 	)
 	if err != nil {
 		err = fmt.Errorf("AgentRunner.Run failed: %v", err)
-		(*e).appendTyped("error", err.Error())
-		return &AgentError{
-			Error:     err,
-			ErrorType: "RunError",
-		}
+		(*e).appendTyped(RecError, err.Error())
+		return false
 	}
 
 	for event := range eventChan {
 		if event.Error != nil {
 			if event.IsTerminalError() {
 				err = fmt.Errorf("event returned TerminalError: %v", event.Error)
-				(*e).appendTyped("error", err.Error())
-				return &AgentError{
-					Error:     err,
-					ErrorType: "TerminalError",
-				}
+				(*e).appendTyped(RecError, err.Error())
+				return false
 			}
 			continue
 
@@ -126,6 +114,6 @@ func (e *Engine) agentRunOnce(Ctx context.Context, userPrompt string, reqID stri
 
 	}
 
-	return nil
+	return true
 
 }

@@ -165,20 +165,45 @@ func startTaskRunSummary(obj map[string]any, result string) string {
 	}
 }
 
-// briefHeadline 从任务描述中提取首行有效目标文本。
+// briefHeadline 从任务简报中提取一行摘要：优先 QUESTION 字段，
+// 其次首个既非 task_id 也非 CLASS 的非空行。
 func briefHeadline(brief string) string {
-	const objective = "OBJECTIVE:"
+	var fallback string
 	for _, line := range strings.Split(brief, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(strings.ToLower(line), "task_id:") {
 			continue
 		}
-		if len(line) >= len(objective) && strings.EqualFold(line[:len(objective)], objective) {
-			line = strings.TrimSpace(line[len(objective):])
+		if value, ok := briefField(line, "QUESTION"); ok {
+			if value != "" {
+				return compactLine(value)
+			}
+			continue
 		}
-		return compactLine(line)
+		if _, ok := briefField(line, "CLASS"); ok {
+			continue
+		}
+		if fallback == "" {
+			fallback = compactLine(line)
+		}
 	}
-	return ""
+	return fallback
+}
+
+// briefField 识别 "FIELD — value" / "FIELD: value" 形式的简报字段。
+func briefField(line, field string) (string, bool) {
+	if len(line) < len(field) || !strings.EqualFold(line[:len(field)], field) {
+		return "", false
+	}
+	rest := line[len(field):]
+	if rest == "" {
+		return "", true
+	}
+	value := strings.TrimLeft(rest, ": \t-—–")
+	if value == rest {
+		return "", false // 字段名后必须跟分隔符，避免匹配到同前缀的普通单词
+	}
+	return strings.TrimSpace(value), true
 }
 
 func stringField(obj map[string]any, key string) string {

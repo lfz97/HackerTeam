@@ -91,7 +91,7 @@ func (t *TUI) composeView(st *pullState) (string, []blockSpan) {
 	}
 	blocks = t.flushTailBlocks(blocks, tailReasoning, tailContent, w, tailThinkID)
 	if st.lastFatal != nil && st.lastFatal.Text != "" {
-		blocks = append(blocks, viewBlock{text: renderFatal(st.lastFatal.Text, st.lastFatal.Style, w)})
+		blocks = append(blocks, viewBlock{text: renderFatal(st.lastFatal.Text, w)})
 	}
 	st.todo = renderTodoBar(todos.items, w)
 	return composeBlocks(blocks)
@@ -234,15 +234,9 @@ func composeHint(running bool, w int) string {
 	return noticeSub("▸")
 }
 
-// renderFatal 按终态样式渲染全宽退出提示。
-func renderFatal(text, style string, w int) string {
-	if style == "success" {
-		return successText(text, w)
-	} else if style == "error" {
-		return errText(text, w)
-	} else {
-		return wrapStatusText(text, w)
-	}
+// renderFatal 渲染全宽终端终态错误提示。
+func renderFatal(text string, w int) string {
+	return errText(text, w)
 }
 
 // newGlamourRenderer 创建终端 Markdown 渲染器（宽度低于 40 时回落 80 以免样式劣化）。

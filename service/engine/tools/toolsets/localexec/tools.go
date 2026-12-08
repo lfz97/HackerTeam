@@ -42,8 +42,8 @@ func deliverSpilled(res map[string]string, data []byte, id string) error {
 	res["note"] = fmt.Sprintf(
 		"Output is %d bytes, over the %d-byte inline limit; the full content has been saved to outputFile. "+
 			"The output above is only a %d-byte head preview and does not represent the whole output. "+
-			"Failure reasons, test summaries and stack traces are usually at the end: pass offset=%d to `read` to read the tail directly, "+
-			"or use Grep to look for keywords.",
+			"Failure reasons, test summaries and stack traces are usually at the end: pass offset=%d to `read_file` to read the tail directly, "+
+			"or use `grep` to look for keywords.",
 		len(data), inlineMaxBytes, len(head), tailOffset,
 	)
 	return nil

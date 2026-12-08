@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"trpc.group/trpc-go/trpc-agent-go/event"
 	"trpc.group/trpc-go/trpc-agent-go/session"
 )
@@ -121,7 +120,6 @@ func (e *Engine) switchSession(id string) error {
 		return fmt.Errorf("session %s does not exist", id)
 	}
 	(*e).SessionId = id
-	(*e).RequestId = uuid.New().String()
 	(*e).clearRecords()
 	for i := range sess.Events {
 		e.replayEvent(&sess.Events[i])
@@ -156,7 +154,7 @@ func (e *Engine) replayEvent(ev *event.Event) {
 		if strings.TrimSpace(m.Content) == "" && len(m.ToolCalls) == 0 && m.Role != "tool" {
 			continue
 		}
-		e.AppendRecordJSON(wireMsg(RecMessage, m))
+		e.appendRecord(wireMsg(RecMessage, m))
 	}
 }
 

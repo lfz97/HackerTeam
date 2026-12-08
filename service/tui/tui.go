@@ -100,8 +100,7 @@ func (t *TUI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		t.width = m.Width
 		t.height = m.Height
-		// 先重算 padding，再按新宽度重排视图
-		t.recalcPadding()
+		// 按新宽度重排视图
 		t.applyViewText(t.viewText)
 		t.recalcComponentSize()
 		return t, nil

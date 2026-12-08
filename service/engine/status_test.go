@@ -131,7 +131,7 @@ func TestBuildMemoryQueriesSkipsViewImageMessages(t *testing.T) {
 		{Role: model.RoleUser, Content: "看一下这张截图里的报错"},
 		{Role: model.RoleAssistant, ReasoningContent: "需要读取图片确认堆栈。"},
 		{Role: model.RoleAssistant, ToolCalls: []model.ToolCall{{ID: "call-1", Function: model.FunctionDefinitionParam{Name: "view_image"}}}},
-		{Role: model.RoleTool, ToolID: "call-1", Content: `{"Path":"a.png","Format":"png"}`},
+		{Role: model.RoleTool, ToolID: "call-1", Content: `{"path":"a.png","format":"png"}`},
 		{Role: model.RoleUser, Content: ViewMarkerPrefix + "1 image"},
 	}
 

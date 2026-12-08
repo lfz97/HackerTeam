@@ -35,7 +35,7 @@ var codeResultFields = map[string]string{
 
 // argPath 从工具入参中提取目标文件路径以选择高亮 lexer。
 func argPath(obj map[string]any) string {
-	for _, k := range []string{"path", "src", "File", "FilePath"} {
+	for _, k := range []string{"path", "src", "old_path"} {
 		if s, ok := obj[k].(string); ok && s != "" {
 			return s
 		}
@@ -120,27 +120,23 @@ func orderedKeys(name string, obj map[string]any, in bool) []string {
 	for k := range obj {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
-	if allDigits(keys) {
-		sort.Slice(keys, func(i, j int) bool {
-			a, _ := strconv.Atoi(keys[i])
-			b, _ := strconv.Atoi(keys[j])
+	// 数字键（如 grep 命中项）按数值升序排在前，非数字键按字典序排在后，
+	// 避免出现 note/truncated 等附加字段时整体退回字典序（"0", "1", "10", "2"）。
+	sort.Slice(keys, func(i, j int) bool {
+		a, aErr := strconv.Atoi(keys[i])
+		b, bErr := strconv.Atoi(keys[j])
+		switch {
+		case aErr == nil && bErr == nil:
 			return a < b
-		})
-	}
-	return keys
-}
-
-func allDigits(keys []string) bool {
-	if len(keys) == 0 {
-		return false
-	}
-	for _, k := range keys {
-		if _, err := strconv.Atoi(k); err != nil {
+		case aErr == nil:
+			return true
+		case bErr == nil:
 			return false
+		default:
+			return keys[i] < keys[j]
 		}
-	}
-	return true
+	})
+	return keys
 }
 
 // marshalCompact 序列化紧凑 JSON（禁用 HTML 转义以防截断切开 \u0026 等转义序列）。
@@ -278,17 +274,6 @@ func expandJSONList(s string) (string, bool) {
 	return strings.Join(parts, "\n"), true
 }
 
-func diffLineKind(l string) string {
-	switch {
-	case strings.HasPrefix(l, "+") && !strings.HasPrefix(l, "+++"):
-		return "add"
-	case strings.HasPrefix(l, "-") && !strings.HasPrefix(l, "---"):
-		return "del"
-	default:
-		return "ctx"
-	}
-}
-
 // cleanBlock 清洗多行输出中的 ANSI 转义、回车符并展开 tab。
 func cleanBlock(s string) string {
 	s = ansi.Strip(s)
@@ -344,7 +329,7 @@ func toolView(name string, args []byte, result string, w int) string {
 			}
 		}
 		argRowList = rows
-		if len(resCodeLines) == 0 && argsObj != nil {
+		if argsObj != nil {
 			if s, ok := argsObj[codeArg].(string); ok && strings.TrimSpace(s) != "" {
 				argCodeLines = codeBlockLines(path, s, 1, avail)
 			}
@@ -597,16 +582,6 @@ func renderDiffBlock(b textBlock, path string, avail int) []string {
 			return " "
 		}
 	}
-	diffMarker := func(kind string) string {
-		switch kind {
-		case "add":
-			return colorText(cSuccessSubtle, "+")
-		case "del":
-			return colorText(cError, "-")
-		default:
-			return " "
-		}
-	}
 	blankCol := colorText(cFgMostSubtle, strings.Repeat(" ", numCol))
 
 	limit := avail - numCol
@@ -641,7 +616,7 @@ func renderDiffBlock(b textBlock, path string, avail int) []string {
 			case conBg != nil:
 				line = bgCell(gutBg, strings.Repeat(" ", numW)) + bgCell(conBg, "   ")
 			case i == 0:
-				line = renderNum(e.num) + " " + diffMarker(e.kind) + " "
+				line = renderNum(e.num) + "   "
 			default:
 				line = blankCol
 			}

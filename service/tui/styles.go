@@ -93,10 +93,6 @@ func errText(text string, w int) string {
 	return strings.Join(lines, "\n")
 }
 
-func successText(text string, w int) string {
-	return colorLines(cSuccessSubtle, wrapStatusText(text, w))
-}
-
 func warnText(text string, w int) string {
 	return colorLines(cWarning, wrapStatusText(text, w))
 }

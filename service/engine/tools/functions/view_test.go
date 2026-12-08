@@ -73,13 +73,13 @@ func TestViewSmallImagePassesThroughUnchanged(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 	if _, ok := res[viewNoteKey]; ok {
-		t.Fatalf("an image within all limits must not be re-encoded, got Note %q", res[viewNoteKey])
+		t.Fatalf("an image within all limits must not be re-encoded, got note %q", res[viewNoteKey])
 	}
 	if got := outputBytes(t, res); !bytes.Equal(got, data) {
 		t.Fatal("compressed output must equal the original when no compression is needed")
 	}
 	if res[viewFileKey] == path {
-		t.Fatal("File must be a temp copy, not the original path")
+		t.Fatal("file must be a temp copy, not the original path")
 	}
 }
 
@@ -96,7 +96,7 @@ func TestViewDownscalesLargeDimensions(t *testing.T) {
 		t.Fatalf("output %dx%d exceeds max dim %d", cfg.Width, cfg.Height, maxOutputDim)
 	}
 	if !strings.Contains(res[viewNoteKey], "resized 3000x2000") {
-		t.Fatalf("Note must report the resize, got %q", res[viewNoteKey])
+		t.Fatalf("note must report the resize, got %q", res[viewNoteKey])
 	}
 	if base64.StdEncoding.EncodedLen(len(out)) > maxOutputBase64Bytes {
 		t.Fatal("output over base64 budget")
@@ -116,7 +116,7 @@ func TestViewReencodesWhenOverByteBudget(t *testing.T) {
 		t.Fatalf("over-budget image must be re-encoded to jpeg, got %q", res[viewFormatKey])
 	}
 	if !strings.Contains(res[viewNoteKey], "re-encoded png -> jpeg") {
-		t.Fatalf("Note must report the re-encode, got %q", res[viewNoteKey])
+		t.Fatalf("note must report the re-encode, got %q", res[viewNoteKey])
 	}
 	if _, _, err := image.Decode(bytes.NewReader(out)); err != nil {
 		t.Fatalf("output is not a decodable image: %v", err)
@@ -197,7 +197,7 @@ func TestParseViewResult(t *testing.T) {
 	if _, ok := ParseViewImageResult(ViewImageUndelivered(errors.New("x"))); ok {
 		t.Fatal("an undelivered result must not be parsed as a loadable image")
 	}
-	if _, ok := ParseViewImageResult(map[string]string{"Content": "text"}); ok {
+	if _, ok := ParseViewImageResult(map[string]string{"content": "text"}); ok {
 		t.Fatal("another tool's result must not be parsed as view_image")
 	}
 	if _, ok := ParseViewImageResult(nil); ok {

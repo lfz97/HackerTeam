@@ -320,7 +320,6 @@ func TestRetryControllerRegeneratedPerTurn(t *testing.T) {
 
 	e.mu.Lock()
 	e.retry.streak = 2
-	e.retry.retrying = true
 	e.retry.cancelRequested = true
 	e.mu.Unlock()
 
@@ -328,10 +327,10 @@ func TestRetryControllerRegeneratedPerTurn(t *testing.T) {
 		t.Fatal("提交必须成功")
 	}
 	e.mu.Lock()
-	staleStreak, staleRetrying, staleCancel := e.retry.streak, e.retry.retrying, e.retry.cancelRequested
+	staleStreak, staleCancel := e.retry.streak, e.retry.cancelRequested
 	e.mu.Unlock()
-	if staleStreak != 0 || staleRetrying || staleCancel {
-		t.Fatalf("重铸未生效: streak=%d retrying=%v cancel=%v", staleStreak, staleRetrying, staleCancel)
+	if staleStreak != 0 || staleCancel {
+		t.Fatalf("重铸未生效: streak=%d cancel=%v", staleStreak, staleCancel)
 	}
 
 	<-fake.runCalled

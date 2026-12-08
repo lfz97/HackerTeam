@@ -100,7 +100,7 @@ service/engine/prompts/common/
 | 段 | 内容 |
 |----|------|
 | `[STATUS]` | 当前时间、工作目录、内存占用 |
-| `[TODO]` | Operator 的 todo_write 清单（同一份文本也推给 TUI 的 TodoBar） |
+| `[TODO]` | Operator 的 todo_write 清单（TUI 的 TodoBar 独立从消息记录中提取同一份清单） |
 | `[MEMORY]` | 按本轮对话检索到的相关长期记忆（最多 10 条） |
 | `[IN-FLIGHT]` | 已派发 Worker 任务的状态：运行中的耗时，刚结束的状态与距今时间 |
 | `[GOAL]` | 当前 active goal 的目标与状态（由 `/goal <objective>` 启动） |
@@ -387,7 +387,7 @@ model:
   httptimeout: 3600                     # HTTP 请求超时（秒）
   reasoning_effort: ""                  # 思考强度 low/medium/high/max，留空不下发
   show_reasoning: true                 # 显示推理内容
-  vision: false                        # 多模态读图：仅多模态模型开启，注册 view 工具（原始 ≤32MB，自动压缩到 base64 ≤2MB）
+  vision: false                        # 多模态读图：仅多模态模型开启，注册 view_image 工具（原始 ≤32MB，自动压缩到 base64 ≤2MB）
 http_mcp:                               # 可选，不配就删掉这段
   - enabled: true
     name: "example"                     # 全局唯一，决定工具前缀 {name}_{toolName}

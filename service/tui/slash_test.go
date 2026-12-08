@@ -146,15 +146,15 @@ func TestDispatchSlash(t *testing.T) {
 	if e.newConv != 1 {
 		t.Errorf("NewConversation calls=%d, want 1", e.newConv)
 	}
-	if e.clear != 1 {
-		t.Errorf("ClearRecords calls after /new=%d, want 1 (TUI orchestrates clear)", e.clear)
+	if e.clear != 0 {
+		t.Errorf("ClearRecords calls after /new=%d, want 0 (NewConversation clears internally)", e.clear)
 	}
 
 	if res := tt.dispatchSlash("/clear"); !res.handled || res.cmd != nil {
 		t.Errorf("/clear handled=%v cmd=%v, want true/nil", res.handled, res.cmd)
 	}
-	if e.clear != 2 {
-		t.Errorf("ClearRecords calls=%d, want 2", e.clear)
+	if e.clear != 1 {
+		t.Errorf("ClearRecords calls=%d, want 1", e.clear)
 	}
 
 	if res := tt.dispatchSlash("/resume"); !res.handled || res.cmd != nil {

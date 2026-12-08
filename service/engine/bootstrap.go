@@ -31,8 +31,8 @@ const (
 	hackerTeamLogFile      string = "HackerTeam.log"
 	memoryDBFileName       string = "memory.db"
 	sessionDBFileName      string = "session.db"
-	operationRecord        string = "OperationRecord.md"
 	outputDir              string = "output"
+	toolOutputDir          string = "tool-outputs"
 )
 
 const skillsFolder string = "Skills"

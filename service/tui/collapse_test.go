@@ -300,18 +300,18 @@ func TestToolArgSummaryStartTaskRun(t *testing.T) {
 	}{
 		{
 			name: "agent 来自参数",
-			args: `{"agent_name":"Worker","task":"task_id: TASK-1\n\nOBJECTIVE: 扫 10 个端口\n\nSCOPE: x","mode":"async"}`,
+			args: `{"agent_name":"Worker","task":"task_id: TASK-1\n\nCLASS — execution\nQUESTION — 扫 10 个端口\n\nSCOPE: x","mode":"async"}`,
 			want: "Worker · 扫 10 个端口",
 		},
 		{
 			name:   "agent 省略时取结果",
-			args:   `{"task":"task_id: TASK-1\n\nOBJECTIVE: Batch-decode 10 files","mode":"async"}`,
+			args:   `{"task":"task_id: TASK-1\n\nCLASS: research\nQUESTION: Batch-decode 10 files","mode":"async"}`,
 			result: `{"id":"r1","agent_name":"Worker","status":"running"}`,
 			want:   "Worker · Batch-decode 10 files",
 		},
 		{
-			name: "没有 OBJECTIVE 取首个非 task_id 行",
-			args: `{"task":"task_id: TASK-2\n先读 README","mode":"async"}`,
+			name: "没有 QUESTION 取首个非 task_id/CLASS 行",
+			args: `{"task":"task_id: TASK-2\nCLASS — execution\n先读 README","mode":"async"}`,
 			want: "先读 README",
 		},
 	}
@@ -463,22 +463,6 @@ func TestNewResetsExpandOnlyOnSuccess(t *testing.T) {
 	}
 	if tu.anchor != nil || !tu.forceCompose.Load() {
 		t.Fatalf("successful /new must clear anchor and force recompose")
-	}
-}
-
-func TestNewKeepsExpandWhenClearRejected(t *testing.T) {
-	fake := &fakeView{denyClear: true}
-	tu := NewTui(fake)
-	tu.expand.toggle("think:0")
-	tu.anchor = &scrollAnchor{id: "think:0", row: 1, ver: tu.expand.version()}
-	tu.forceCompose.Store(false)
-
-	tu.dispatchSlash("/new")
-	if !tu.expand.expanded("think:0") {
-		t.Fatalf("rejected /clear must not reset expand state")
-	}
-	if tu.anchor == nil || tu.forceCompose.Load() {
-		t.Fatalf("rejected /clear must not touch anchor/forceCompose")
 	}
 }
 

@@ -69,7 +69,6 @@ type Engine struct {
 	OutputDir              string
 
 	SessionId string
-	RequestId string
 
 	builtinTools []tool.Tool
 	execToolSet  tool.ToolSet // Operator 与 Worker 共享的常驻 localexec 作业表，jobs 可跨轮续查
@@ -158,7 +157,7 @@ func (e *Engine) flush() error {
 	if err := e.assembleConfig(); err != nil {
 		return err
 	}
-	e.buildPrompts(e.Agentname)
+	e.buildPrompts()
 	e.SessionService_p = e.buildSessionService()
 	if err := e.buildMemoryService(); err != nil {
 		return err
@@ -210,7 +209,7 @@ func (e *Engine) ApplyFirstStartupConfig(vals map[string]string) error {
 	}
 	if err := e.flush(); err != nil {
 		// 置终态后直接返回而不阻塞，避免冻住 TUI 事件循环
-		e.setFatal(FatalError, err.Error(), true)
+		e.setFatal(err.Error())
 		return err
 	}
 	// 与 Init 一致，先写会话 ID 与横幅再推进至 BootReady
@@ -283,12 +282,13 @@ func (e *Engine) Shutdown() {
 	}
 }
 
-// NewConversation 重置会话与请求 ID 以开启新对话，运行中拒绝。
+// NewConversation 在空闲时清空消息记录、重置会话与请求 ID，并留下 /new 记录与通知。
 func (e *Engine) NewConversation() bool {
 	if e.isRunning() {
 		e.setNotice(NoticeWarning, "agent is running, try /new later")
 		return false
 	}
+	e.clearRecords()
 	(*e).appendTyped(RecSlash, "/new")
 	e.randomStartID()
 	(*e).setNotice(NoticeNewConversation, "")
@@ -328,7 +328,7 @@ func (e *Engine) StartGoal(objective string) error {
 // ClearRecords 清空当前消息记录，运行中拒绝。
 func (e *Engine) ClearRecords() bool {
 	if e.isRunning() {
-		e.setNotice(NoticeWarning, "agent is running, try /clear later")
+		e.setNotice(NoticeWarning, "agent is running, try again later")
 		return false
 	}
 	e.clearRecords()
@@ -336,10 +336,9 @@ func (e *Engine) ClearRecords() bool {
 	return true
 }
 
-// randomStartID 生成新的会话 ID 与初始请求追踪 ID。
+// randomStartID 生成新的会话 ID。
 func (e *Engine) randomStartID() {
 	(*e).SessionId = uuid.New().String()
-	(*e).RequestId = uuid.New().String()
 }
 
 // startupInfoLines 构造启动横幅展示信息行。

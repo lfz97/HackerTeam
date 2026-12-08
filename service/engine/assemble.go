@@ -86,10 +86,9 @@ func (e *Engine) buildBuiltinAssets() {
 }
 
 // buildPrompts 渲染环境上下文与共享共识提示词模板。
-func (e *Engine) buildPrompts(agentName string) {
+func (e *Engine) buildPrompts() {
 	envPrompt_b, _ := PromptFiles.ReadFile("prompts/common/env.md")
 	prompt := string(envPrompt_b)
-	prompt = strings.ReplaceAll(prompt, "{{NAME}}", agentName)
 	// {{DATE}} 与 {{CWD}} 由 BeforeModel 状态栏按次刷新，不写入静态环境提示词
 	zone, _ := time.Now().Zone()
 	prompt = strings.ReplaceAll(prompt, "{{TIMEZONE}}", fmt.Sprintf("%s (%s)", time.Now().Location().String(), zone))
@@ -118,6 +117,8 @@ func (e *Engine) buildPrompts(agentName string) {
 	now := time.Now().Format("20060102150405")
 	outDir := filepath.Join(e.ExeDir, outputDir, now)
 	prompt = strings.ReplaceAll(prompt, "{{OUTPUTDIR}}", outDir)
+	// 超限命令输出落在全局 tool-outputs，不随每次运行的时间戳目录变化
+	prompt = strings.ReplaceAll(prompt, "{{SPILLDIR}}", filepath.Join(e.ExeDir, outputDir, toolOutputDir))
 
 	e.EnvPrompt = prompt
 	e.OutputDir = outDir

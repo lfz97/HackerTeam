@@ -2,6 +2,10 @@
 
 > 目的:让 agent 产生时间意识(now 当前时间 / duration 每命令耗时 / recency 事件新旧)。
 > 时间数据框架里已有(LocalExec 有 StartedAt/EndedAt),缺的是**呈现到模型可见的内容**。
+>
+> ⚠️ 事后修正:状态行最终实现**追加到请求尾部**(不是本文的头部 prepend)——状态行每次调用都变,
+> 放头部会破坏服务端自动前缀缓存;尾部 + `openai.WithOptimizeForCache(false)` 才是落地形态。
+> 本文其余的回调机制说明仍然有效。
 
 ## 机制选择
 
@@ -117,8 +121,8 @@ opts := []llmagent.Option{
 }
 ```
 
-- 子 agent(Recon/Scanner/Exploit/PostExploit/Reproducer)全挂
-- Captain 可不挂状态行(不跑长命令),但建议挂 AgentCallbacks 保险丝
+- 全部 agent（Operator 与 Worker）都在 `service/engine/callbacks.go` 的 `mainCallbacks()` / `workerCallbacks()` 里统一挂 `WithModelCallbacks` / `WithToolCallbacks`（整体覆盖语义，两类回调一次装齐，不在装配点零散追加）
+- 状态行实现注意：**追加到请求尾部**而非 prepend——状态行内容每次调用都变，放头部会破坏服务端自动前缀缓存；配套 `openai.WithOptimizeForCache(false)` 防框架把尾部 system 重排到头部
 
 ## 可选:AgentCallbacks 保险丝(防死循环/配额)
 

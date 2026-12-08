@@ -12,7 +12,7 @@ type fatalPullView struct {
 }
 
 func (v *fatalPullView) RunStateJSON() string {
-	return `{"running":false,"fatal":{"text":"fatal exploded","style":"error","waitKey":true}}`
+	return `{"running":false,"fatal":{"text":"fatal exploded"}}`
 }
 
 func (v *fatalPullView) Records() []string {

@@ -41,12 +41,9 @@ func (t *TUI) applyFrame(m frameMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if m.fatal != nil && !t.fatalHandled {
+		// 终态错误渲染后等待任意键退出，保证用户能看到完整诊断信息
 		t.fatalHandled = true
-		if m.fatal.WaitKey {
-			t.waitingKey = true
-		} else {
-			return t, tea.Quit
-		}
+		t.waitingKey = true
 	}
 
 	if m.bootField != nil {
@@ -69,11 +66,4 @@ func (t *TUI) applyViewText(text string) {
 
 func (t *TUI) componentWidth() int {
 	return t.width - t.leftPadding - t.rightPadding
-}
-
-// recalcPadding 设置内容区两侧固定留白（须在 applyViewText 重排前调用）。
-func (t *TUI) recalcPadding() {
-	const basePad = 2
-	t.leftPadding = basePad
-	t.rightPadding = basePad
 }

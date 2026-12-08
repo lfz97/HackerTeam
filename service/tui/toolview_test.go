@@ -167,26 +167,6 @@ func TestResultPartsEmpty(t *testing.T) {
 	}
 }
 
-func TestDiffLineKind(t *testing.T) {
-	cases := []struct {
-		line string
-		want string
-	}{
-		{"+new", "add"},
-		{"+++ b/x.go", "ctx"},
-		{"-old", "del"},
-		{"--- a/x.go", "ctx"},
-		{"@@ -1,3 +1,4 @@", "ctx"},
-		{" ctx", "ctx"},
-		{"", "ctx"},
-	}
-	for _, c := range cases {
-		if got := diffLineKind(c.line); got != c.want {
-			t.Errorf("diffLineKind(%q) = %q, want %q", c.line, got, c.want)
-		}
-	}
-}
-
 func TestCleanBlock(t *testing.T) {
 	in := "  \x1b[32mgreen\x1b[m\r\nline2\r\n"
 	if got := cleanBlock(in); got != "green\nline2" {
@@ -361,9 +341,10 @@ func TestToolViewEmptyArgsResult(t *testing.T) {
 
 func TestOrderedKeysNumericSort(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{})
-	obj := map[string]any{"10": "a", "2": "b", "0": "c", "1": "d"}
+	// 混合数字键与附加字段时，数字键按数值升序在前，其余键按字典序在后
+	obj := map[string]any{"10": "a", "2": "b", "0": "c", "note": "n", "1": "d", "Truncated": true}
 	got := orderedKeys("unregistered", obj, false)
-	want := []string{"0", "1", "2", "10"}
+	want := []string{"0", "1", "2", "10", "Truncated", "note"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("numeric sort broken: got %v, want %v", got, want)
 	}

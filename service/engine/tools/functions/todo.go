@@ -57,7 +57,7 @@ Rules (enforced by the tool — violating calls fail):
 
 Re-route as facts change: an item planned as self-work that turns out to be a pre-writable, self-contained discriminator becomes a dispatch; an item blocked on a Worker becomes yours again when it returns needs_input.`
 
-// GetTodoToolPrompt 返回供队长系统提示词注入的 todo_write 使用说明。
+// GetTodoToolPrompt 返回供 Operator 系统提示词注入的 todo_write 使用说明。
 func GetTodoToolPrompt() string {
 	return customTodoToolPrompt
 }
@@ -78,7 +78,7 @@ func TodoStatusBar(ctx context.Context) string {
 	return renderTodoStatusBar(items)
 }
 
-// renderTodoStatusBar 将 todo 清单渲染为多行紧凑摘要，供状态注入与 TodoBar 共用。
+// renderTodoStatusBar 将 todo 清单渲染为多行紧凑摘要，供状态栏注入使用。
 func renderTodoStatusBar(items []todo.Item) string {
 	var inProgressText string
 	var pendingTexts []string

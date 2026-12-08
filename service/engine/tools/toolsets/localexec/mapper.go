@@ -15,9 +15,9 @@ type Mappers interface {
 
 // InjectMapper 注册 localexec 各工具的参数/结果提取字段。
 func InjectMapper(m Mappers) {
-	m.AddMapping(runToolName, []string{"process", "args"}, []string{"status", "exitCode", "id", "output"})
-	m.AddMapping(statusToolName, []string{"id"}, []string{"status", "exitCode", "id", "pid", "status_all"})
-	m.AddMapping(outputToolName, []string{"id"}, []string{"id", "output", "note", "outputFile"})
-	m.AddMapping(interveneToolName, []string{"id", "signal"}, []string{"msg"})
+	m.AddMapping(runToolName, []string{"process", "args"}, []string{"status", "exitCode", "id", "output", "message", "error", "outputFile", "totalBytes", "note"})
+	m.AddMapping(statusToolName, []string{"id", "wait_seconds"}, []string{"status", "exitCode", "id", "pid", "error", "msg", "status_all"})
+	m.AddMapping(outputToolName, []string{"id", "stream"}, []string{"id", "output", "outputFile", "totalBytes", "note"})
+	m.AddMapping(interveneToolName, []string{"id", "input", "signal"}, []string{"id", "msg"})
 	m.AddMapping(killToolName, []string{"id"}, []string{"status"})
 }

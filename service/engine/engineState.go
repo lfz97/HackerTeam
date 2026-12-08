@@ -39,8 +39,6 @@ func (e *Engine) appendTyped(typ, text string) {
 
 func (e *Engine) AppendSummary(text string) { e.appendTyped(RecSummary, text) }
 
-func (e *Engine) AppendRecordJSON(raw string) { e.appendRecord(raw) }
-
 // wireRecord 定义透传给 UI 的消息记录 JSON 结构。
 type wireRecord struct {
 	Type string         `json:"type"`
@@ -72,7 +70,7 @@ func (e *Engine) emitChoice(choice model.Choice, isPartial bool) {
 			d.ReasoningContent = ""
 		}
 		if d.Content != "" || d.ReasoningContent != "" || len(d.ToolCalls) != 0 || d.Role == "tool" {
-			e.AppendRecordJSON(wireMsg("delta", d))
+			e.appendRecord(wireMsg(RecDelta, d))
 		}
 	}
 	if !isPartial {
@@ -81,22 +79,15 @@ func (e *Engine) emitChoice(choice model.Choice, isPartial bool) {
 			m.ReasoningContent = ""
 		}
 		if strings.TrimSpace(m.Content) != "" || len(m.ToolCalls) != 0 || m.Role == "tool" {
-			e.AppendRecordJSON(wireMsg("message", m))
+			e.appendRecord(wireMsg(RecMessage, m))
 		}
 	}
 }
 
-// setRunning 直接设置运行状态（供测试模拟忙碌态，生产路径请用 tryClaimRunning/endTurn）。
-func (e *Engine) setRunning(running bool) {
-	e.mu.Lock()
-	e.runState.Running = running
-	e.mu.Unlock()
-}
-
 // setFatal 设置进程终态供 TUI 渲染（仅用于不可恢复的运行期错误）。
-func (e *Engine) setFatal(style, text string, waitKey bool) {
+func (e *Engine) setFatal(text string) {
 	e.mu.Lock()
-	e.runState.Fatal = &Fatal{Text: text, Style: style, WaitKey: waitKey}
+	e.runState.Fatal = &Fatal{Text: text}
 	e.mu.Unlock()
 }
 
@@ -192,11 +183,10 @@ func (e *Engine) retryLimit() int {
 	return e.retry.limit()
 }
 
-// setCurRequestID 在同一临界区内更新 curRequestID 与 RequestId。
+// setCurRequestID 更新当前 turn 的请求 ID。
 func (e *Engine) setCurRequestID(id string) {
 	e.mu.Lock()
 	e.curRequestID = id
-	e.RequestId = id
 	e.mu.Unlock()
 }
 

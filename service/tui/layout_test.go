@@ -30,28 +30,27 @@ func TestRecalcComponentSizeKeepsBottomFollow(t *testing.T) {
 	}
 }
 
-// 宽终端下内容列按 maxTextWidth 封顶后居中：封顶余量均分到两侧 padding
-// （"最大化窗口右边填充更宽"问题的回归）。窄终端行为不变。
-func TestRecalcPaddingCentersCappedColumn(t *testing.T) {
+// 宽终端全宽铺开（对齐 pi / OpenCode stretch 布局）：固定两侧 basePad = 2 列，
+// 不设 120/180 宽度封顶，其余宽度全部分配给内容列。
+func TestRecalcPaddingFullWidth(t *testing.T) {
 	cases := []struct {
-		width    int
-		wantLeft int // 期望左 padding（允许 ±1 内的奇数余量偏差见 diff 断言）
-		wantCW   int // 期望内容列宽
+		width  int
+		wantCW int // 期望内容列宽
 	}{
-		{170, 25, 120}, // 最大化宽终端：extra=46 均分 23+23
-		{100, 2, 96},   // 窄终端：不足封顶，padding 不变
-		{124, 2, 120},  // 恰好贴着封顶
+		{100, 96},
+		{170, 166},
+		{184, 180},
+		{240, 236},
+		{241, 237},
+		{300, 296},
 	}
 	for _, c := range cases {
 		tt := &TUI{leftPadding: 2, rightPadding: 2}
 		tt.width = c.width
 		tt.recalcPadding()
-		if d := tt.leftPadding - tt.rightPadding; d < -1 || d > 1 {
-			t.Errorf("width=%d: paddings asymmetric beyond rounding (%d/%d)",
+		if tt.leftPadding != 2 || tt.rightPadding != 2 {
+			t.Errorf("width=%d: paddings=(%d,%d), want (2,2)",
 				c.width, tt.leftPadding, tt.rightPadding)
-		}
-		if tt.leftPadding != c.wantLeft {
-			t.Errorf("width=%d: leftPadding=%d, want %d", c.width, tt.leftPadding, c.wantLeft)
 		}
 		if got := tt.componentWidth(); got != c.wantCW {
 			t.Errorf("width=%d: componentWidth=%d, want %d", c.width, got, c.wantCW)
@@ -59,16 +58,79 @@ func TestRecalcPaddingCentersCappedColumn(t *testing.T) {
 	}
 }
 
-func TestRecalcPaddingOddExtra(t *testing.T) {
-	// 奇数余量：左右差 1（浏览器/终端 resize 常见的奇偶列宽）
-	tt := &TUI{leftPadding: 2, rightPadding: 2}
-	tt.width = 171 // extra=47
-	tt.recalcPadding()
-	if d := tt.leftPadding - tt.rightPadding; d != 0 && d != -1 && d != 1 {
-		t.Errorf("odd extra split wrong: %d/%d", tt.leftPadding, tt.rightPadding)
+func TestFullWidthRendering(t *testing.T) {
+	const fullW = 236 // 240 列终端扣除两侧各 2 列 padding
+
+	// 纯散文、思考块、状态提示、终态消息、用户输入均在宽屏下完整利用可用列宽（突破 180 列并严格 <= fullW）。
+	longSentence := strings.Repeat("alpha beta gamma delta ", 16) // 368 cols，远超 236 列
+	for name, rendered := range map[string]string{
+		"thinking":      renderThinking(longSentence, fullW),
+		"warn":          warnView(longSentence, fullW),
+		"error":         errView(longSentence, fullW),
+		"summary":       summaryView(longSentence, fullW),
+		"body":          renderBody(longSentence, fullW),
+		"user":          userBlock(longSentence, fullW),
+		"fatal_success": renderFatal(longSentence, "success", fullW),
+		"fatal_error":   renderFatal(longSentence, "error", fullW),
+		"fatal_plain":   renderFatal(longSentence, "", fullW),
+	} {
+		maxW := 0
+		for _, ln := range strings.Split(rendered, "\n") {
+			lw := ansi.StringWidth(ln)
+			if lw > maxW {
+				maxW = lw
+			}
+			if lw > fullW {
+				t.Errorf("%s line width = %d > %d: %q", name, lw, fullW, ansi.Strip(ln))
+			}
+		}
+		if maxW <= 180 {
+			t.Errorf("%s did not utilize full width beyond 180 cols (max width=%d)", name, maxW)
+		}
 	}
-	if got := tt.componentWidth(); got != 120 {
-		t.Errorf("componentWidth=%d, want 120", got)
+
+	// 代码块与工具代码块在宽屏下可展开到 180 列以上而不被 120/180 截断。
+	longCodeLine := "var longIdentifier = \"" + strings.Repeat("x", 180) + "\"" // 203 cols
+	wideFence := "```go\n" + longCodeLine + "\n```"
+	bodyOut := renderBody(wideFence, fullW)
+	maxBodyW := 0
+	for _, ln := range strings.Split(bodyOut, "\n") {
+		lw := ansi.StringWidth(ln)
+		if lw > maxBodyW {
+			maxBodyW = lw
+		}
+		if lw > fullW {
+			t.Errorf("wide renderBody line width = %d > %d: %q", lw, fullW, ansi.Strip(ln))
+		}
+	}
+	if maxBodyW <= 180 {
+		t.Errorf("wide fenced renderBody did not expand beyond 180 cols (max width=%d)", maxBodyW)
+	}
+
+	out := toolView("read_file", []byte(`{"path":"x.go"}`), `{"content":`+`"`+strings.ReplaceAll(longCodeLine, `"`, `\"`)+`"}`, fullW)
+	if strings.Contains(ansi.Strip(out), "…") {
+		t.Errorf("203-col code line should not truncate at w=%d:\n%s", fullW, ansi.Strip(out))
+	}
+
+	// composeView 端到端链路使用 st.width 全宽而不设 120/180 封顶。
+	fake := &fakeView{records: []string{
+		`{"type":"message","msg":{"role":"assistant","content":"` + longSentence + `"}}`,
+	}}
+	tu := NewTui(fake)
+	tu.pull.width = fullW
+	view, _ := tu.composeView(tu.pull)
+	maxComposeW := 0
+	for _, ln := range strings.Split(view, "\n") {
+		lw := ansi.StringWidth(ln)
+		if lw > maxComposeW {
+			maxComposeW = lw
+		}
+		if lw > fullW {
+			t.Errorf("composeView line width = %d > %d: %q", lw, fullW, ansi.Strip(ln))
+		}
+	}
+	if maxComposeW <= 180 {
+		t.Errorf("composeView did not expand beyond 180 cols (max width=%d)", maxComposeW)
 	}
 }
 

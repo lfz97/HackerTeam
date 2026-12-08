@@ -45,18 +45,6 @@ var (
 	cDiffDelGutBg = lipgloss.Color("#332929")
 )
 
-// maxTextWidth 消息文本的最大列宽（crush 同款 cap：超宽终端下正文不至于拉满，
-// 保持可读的行长）。
-const maxTextWidth = 120
-
-// textWidth 块内容的可用列宽。
-func textWidth(w int) int {
-	if w > maxTextWidth {
-		return maxTextWidth
-	}
-	return w
-}
-
 // ── 消息块样式 ─────────────────────────────────────────
 
 // msgIndent 助手侧消息块的统一左缩进（crush AssistantBlurred：PaddingLeft(2)，

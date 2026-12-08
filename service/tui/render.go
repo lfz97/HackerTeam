@@ -23,7 +23,7 @@ func (t *TUI) composeView(st *pullState) (string, []blockSpan) {
 	if st.bannerDone {
 		blocks = append(blocks, viewBlock{text: strings.Trim(st.banner, "\n")})
 	}
-	w := textWidth(st.width)
+	w := st.width
 
 	tailReasoning := &strings.Builder{} // 流式尾段：末尾连续 delta 累积的思考/正文
 	tailContent := &strings.Builder{}
@@ -161,7 +161,7 @@ func takeToolResult(m *model.Message, toolBuf map[string]*wireToolCall) (*wireTo
 
 // renderThinking 思考块：弱化左竖线 + 弱化文本（quote 风格）。
 // reasoning 是思考散文，不走 glamour（结构化 markdown 无增益，纯文本渲染
-// 成本也低一个量级）；样式的 Width 负责软换行。
+// 成本也低一个量级）；样式的 Width 负责软换行，行宽不超 viewport。
 func renderThinking(r string, w int) string {
 	gw := w - msgIndentW - thinkingFrameW
 	if gw < 10 {
@@ -197,6 +197,8 @@ const thinkingFrameW = 2
 const userBarFrameW = 2
 
 // renderBody 用 glamour 渲染助手正文，ANSI 输出直接进 viewport。
+// 宽度预算扣 msgIndent 的 2 列：glamour 按 w-2 排版，加缩进正好 w，
+// 行宽不超 viewport、避免终端自行硬换行。
 func renderBody(content string, w int) string {
 	gw := w - msgIndentW
 	if gw < 10 {

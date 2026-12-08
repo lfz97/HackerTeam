@@ -1,8 +1,5 @@
 package functionTools
 
-// 模型侧体量预算的回归测试：结果经 JSON 序列化后会被放大，ReadFile 的窗口与
-// Grep 的匹配列表都按 modeltext.Size 度量设防。
-
 import (
 	"context"
 	"encoding/json"
@@ -17,7 +14,6 @@ import (
 	"HackerTeam/service/engine/tools/modeltext"
 )
 
-// inlineJSONSize 返回工具结果经 JSON 序列化后的大小，即模型实际收到的字节数。
 func inlineJSONSize(t *testing.T, res map[string]string) int {
 	t.Helper()
 	b, err := json.Marshal(res)
@@ -54,11 +50,10 @@ func TestWriteFileNoContentEcho(t *testing.T) {
 	}
 }
 
-// 请求超大窗口时页体量按序列化后大小收缩到预算内；nextOffset 保持分页语义，数据不丢。
 func TestReadFileShrinksWindowToBudget(t *testing.T) {
 	dir := t.TempDir()
 
-	// 64KB 的 'a'：序列化 1:1，64KB 窗口恰好超限 2 字节（引号），减半到 32KB。
+	// 64KB 文本加上 JSON 引号超预算 2 字节，应收缩窗口
 	text := make([]byte, modeltext.MaxInlineBytes)
 	for i := range text {
 		text[i] = 'a'
@@ -78,8 +73,6 @@ func TestReadFileShrinksWindowToBudget(t *testing.T) {
 		t.Fatal("window should have been shrunk for the over-budget page")
 	}
 
-	// 分页语义：从 nextOffset 连续续读（trim 掉的截断字节下一页补回）直至 EOF，
-	// 每一页都在预算内、页偏移严格前进。
 	binPath := filepath.Join(dir, "bin.dat")
 	bin := make([]byte, 16<<10)
 	for i := range bin {
@@ -130,7 +123,6 @@ func TestReadFileLineModeWithLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1) 默认模式（无参数）走带行号整文件读取
 	res, err := ReadFile(context.Background(), readFileRequest{Path: path})
 	if err != nil {
 		t.Fatalf("ReadFile default: %v", err)
@@ -142,7 +134,6 @@ func TestReadFileLineModeWithLimit(t *testing.T) {
 		t.Fatalf("unexpected numbered content:\n%s", res["content"])
 	}
 
-	// 2) start_line + limit（从第 9 行起读 3 行 -> [9..11]）
 	resLimit, err := ReadFile(context.Background(), readFileRequest{Path: path, StartLine: 9, Limit: 3})
 	if err != nil {
 		t.Fatalf("ReadFile limit: %v", err)
@@ -155,7 +146,6 @@ func TestReadFileLineModeWithLimit(t *testing.T) {
 		t.Fatalf("content = %q, want %q", resLimit["content"], wantLimit)
 	}
 
-	// 3) limit 超出文件末尾时 eof=true，无 next_line
 	resTail, err := ReadFile(context.Background(), readFileRequest{Path: path, StartLine: 10, Limit: 10})
 	if err != nil {
 		t.Fatalf("ReadFile tail: %v", err)
@@ -164,7 +154,6 @@ func TestReadFileLineModeWithLimit(t *testing.T) {
 		t.Fatalf("unexpected tail metadata: %#v", resTail)
 	}
 
-	// 4) start_line 越过 EOF
 	resPast, err := ReadFile(context.Background(), readFileRequest{Path: path, StartLine: 20})
 	if err != nil {
 		t.Fatalf("ReadFile past EOF: %v", err)
@@ -173,7 +162,6 @@ func TestReadFileLineModeWithLimit(t *testing.T) {
 		t.Fatalf("unexpected past-EOF result: %#v", resPast)
 	}
 
-	// 5) 禁止混用行模式与字节模式
 	if _, err := ReadFile(context.Background(), readFileRequest{Path: path, StartLine: 1, Offset: 10}); err == nil {
 		t.Fatal("expected error when combining start_line and offset")
 	}
@@ -208,7 +196,6 @@ func TestReadFileLineModeBudget(t *testing.T) {
 		t.Fatalf("next_line %d != end_line+1 (%d)", nextLine, endLine+1)
 	}
 
-	// 单行本身超过 64KB 时也能安全截断在预算内
 	oneLinePath := filepath.Join(dir, "oneline.txt")
 	if err := os.WriteFile(oneLinePath, []byte(strings.Repeat("y", modeltext.MaxInlineBytes*2)), 0644); err != nil {
 		t.Fatal(err)
@@ -225,12 +212,9 @@ func TestReadFileLineModeBudget(t *testing.T) {
 	}
 }
 
-// 匹配列表超预算时截断，并附 truncated/totalMatches/note；单条返回完整行与超长行居中截断。
 func TestGrepTruncatesToBudget(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "many.txt")
-	// 2000 行 "match"：每条匹配序列化后 ~60 字节，总量远超 64KB 预算；
-	// 首行放一个唯一的 token 供「少量匹配」用例使用。
 	content := "unique first line\n"
 	for i := 0; i < 2000; i++ {
 		content += "match something\n"
@@ -252,7 +236,6 @@ func TestGrepTruncatesToBudget(t *testing.T) {
 		t.Fatalf("totalMatches = %q, want 2000", res["totalMatches"])
 	}
 
-	// 少量匹配不受影响：无 truncated 标记，且返回完整行内容。
 	res2, err := Grep(context.Background(), grepRequest{Path: path, Regex: "unique"})
 	if err != nil {
 		t.Fatalf("Grep: %v", err)
@@ -273,9 +256,6 @@ func TestGrepFullLineAndLongLineTruncation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "long.txt")
 
-	// 第 1 行：普通代码行（含 CRLF 和同行的两次命中，应合并为 1 条完整行）
-	// 第 2 行：超长压缩单行（左侧 1200 个中文 rune，中间 NEEDLE，右侧 1200 个英文 rune）
-	// 第 3 行：同一超长行远端第二个命中 FAR_HIT 应保留各自局部上下文
 	line1 := "prefix foo middle foo suffix\r\n"
 	longLeft := strings.Repeat("字", 1200)
 	longRight := strings.Repeat("b", 1200)
@@ -285,7 +265,6 @@ func TestGrepFullLineAndLongLineTruncation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 同行多次命中去重并返回完整行（剥掉 \r）
 	resDup, err := Grep(context.Background(), grepRequest{Path: path, Regex: "foo"})
 	if err != nil {
 		t.Fatalf("Grep foo: %v", err)
@@ -301,7 +280,6 @@ func TestGrepFullLineAndLongLineTruncation(t *testing.T) {
 		t.Fatalf("unexpected line1 match: %+v", info1)
 	}
 
-	// 超长单行：向前后有界寻找 \n，超出 rune 界限按 rune 边界截断并带 '…'，匹配文本本身保留完整且合法 UTF-8
 	resLong, err := Grep(context.Background(), grepRequest{Path: path, Regex: "NEEDLE|FAR_HIT"})
 	if err != nil {
 		t.Fatalf("Grep long: %v", err)

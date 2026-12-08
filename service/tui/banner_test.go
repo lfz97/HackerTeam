@@ -51,7 +51,6 @@ func TestBannerBorderlessLayoutAndAlignment(t *testing.T) {
 		}
 	}
 
-	// 全宽屏不做空白撑满（末行/信息行应贴合内容结束，不被填充到 236 列）。
 	for i, ln := range lines {
 		if w := ansi.StringWidth(ln); w > 120 {
 			t.Errorf("line %d unexpectedly padded out to %d cols in wide screen: %q", i, w, ln)
@@ -72,7 +71,7 @@ func TestBannerFitsAllWidthsAndFallbacks(t *testing.T) {
 			}
 		}
 	}
-	// w < bannerLogoW + bannerLogoGap + bannerRightMinW (46) 应降级紧凑 4 行版
+	// w < 46（logo+gap+右栏最小宽）触发紧凑降级
 	compact := ansi.Strip(b.compose(45))
 	if got := len(strings.Split(compact, "\n")); got != len(bannerLogo) {
 		t.Errorf("compact fallback lines = %d, want %d:\n%s", got, len(bannerLogo), compact)
@@ -86,7 +85,6 @@ func TestPullOnceRecomposesBannerOnResize(t *testing.T) {
 	}
 	tu := NewTui(eng)
 
-	// 先在窄窗口（紧凑降级）下就绪。
 	narrow, ok := tu.pullOnce(40)
 	if !ok {
 		t.Fatal("narrow pullOnce failed")
@@ -95,7 +93,6 @@ func TestPullOnceRecomposesBannerOnResize(t *testing.T) {
 		t.Fatalf("narrow initial banner should be compact without endpoint row:\n%s", ansi.Strip(narrow.view))
 	}
 
-	// resize 放大后，应自动按原始 bannerLines 重排为完整双栏并解除 cwd 截断。
 	wide, ok := tu.pullOnce(140)
 	if !ok {
 		t.Fatal("wide pullOnce failed")
@@ -108,7 +105,6 @@ func TestPullOnceRecomposesBannerOnResize(t *testing.T) {
 		t.Fatalf("resized wide banner lost mcp count:\n%s", widePlain)
 	}
 
-	// 再拖窄也不会溢出新宽度。
 	shrunk, ok := tu.pullOnce(55)
 	if !ok {
 		t.Fatal("shrunk pullOnce failed")

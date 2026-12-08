@@ -8,8 +8,7 @@ func InjectMapper(m Mappers) {
 	m.AddMapping(writeFileToolName, []string{"path"}, []string{"wrote"})
 	m.AddMapping(readFileToolName, []string{"path", "start_line", "limit", "offset", "bytes"}, []string{"start_line", "end_line", "total_lines", "length", "eof", "note"})
 	m.AddMapping(editFileToolName, []string{"path"}, []string{"diff"})
-	// grep 的结果是数字键（"0"~"N" 的逐条匹配），无法逐字段登记，
-	// Out 传 nil 走兜底：数字键自然排序、每条匹配一行
+	// Out 传 nil 走渲染兜底：对数字键按自然序每条一行输出
 	m.AddMapping(grepToolName, []string{"path", "regex"}, nil)
 	m.AddMapping(deleteFileToolName, []string{"path"}, []string{"deleted"})
 	m.AddMapping(fileStatToolName, []string{"path"}, []string{"name", "size", "is_dir", "mode", "mod_time"})
@@ -20,9 +19,7 @@ func InjectMapper(m Mappers) {
 	m.AddMapping(copyPathToolName, []string{}, []string{"copied"})
 	m.AddMapping(movePathToolName, []string{}, []string{"moved", "old_path", "new_path"})
 	m.AddMapping(globToolName, []string{"regex", "root", "depth"}, []string{"matches"})
-	// 框架内置工具：todo_write 的入参是整份清单（JSON 数组，逐字段提取无意义），
-	// 只展示工具返回的 nudge 文案。
+	// todo_write 入参为整份 JSON 清单数组，仅展示返回的 message 文案
 	m.AddMapping(todoWriteToolName, []string{}, []string{"message"})
-	// view_image 一次一张图：结果是 Path/Format/Note 标量；投递失败时只有 Failed。
-	m.AddMapping(ViewImageToolName, []string{"Path"}, []string{"Path", "Format", "Note", "Failed"})
+	m.AddMapping(ViewImageToolName, []string{"path"}, []string{"path", "format", "note", "failed"})
 }

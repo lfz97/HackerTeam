@@ -1,8 +1,5 @@
 package engine
 
-// /new 的引擎侧语义：只原子重置 session 并追加 /new 回显；
-// 清屏是 TUI 的编排职责，引擎不越界。
-
 import (
 	"encoding/json"
 	"testing"

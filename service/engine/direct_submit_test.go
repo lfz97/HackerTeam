@@ -1,9 +1,5 @@
 package engine
 
-// 直通式 SubmitInput/Interrupt 的状态机测试（fake ManagedRunner，不触框架与网络）。
-// 覆盖：忙碌门、Cancel 按当前 requestID 精确命中、注册表空窗的取消意图
-// 在 Run 边界消费、endTurn 单临界区防取消意图泄漏到下一轮。
-
 import (
 	"context"
 	"sync"
@@ -18,17 +14,15 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/runner"
 )
 
-// fakeManagedRunner 记录 Run 的 requestID 与 Cancel 调用；事件通道由测试方
-// 关闭以结束 turn。runCalled 每次 Run 发信号（带缓冲，不阻塞 turn）。
+// fakeManagedRunner 用于无网络单元测试的 ManagedRunner 替身。
 type fakeManagedRunner struct {
 	mu        sync.Mutex
 	runIDs    []string
-	messages  []string // 每次 Run 收到的 invocation 消息内容
+	messages  []string
 	cancelled []string
 	runCalled chan struct{}
 	cur       chan *event.Event
 
-	// steer 投递记录（view 测试用）：EnqueueUserMessage 的目标 requestID 与消息。
 	steerIDs      []string
 	steerMessages []model.Message
 	steerErr      error
@@ -68,8 +62,7 @@ func (f *fakeManagedRunner) RunStatus(string) (runner.RunStatus, bool) {
 	return runner.RunStatus{}, false
 }
 
-// EnqueueUserMessage 实现框架 steer 投递的鸭子接口（runner.EnqueueUserMessage
-// 经 queuedUserMessageEnqueuer 断言发现），记录投递目标与内容。
+// EnqueueUserMessage 实现框架 steer 队列投递接口。
 func (f *fakeManagedRunner) EnqueueUserMessage(requestID string, message model.Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -108,7 +101,6 @@ func (f *fakeManagedRunner) runCount() int {
 	return len(f.runIDs)
 }
 
-// closeCurrent 关闭当前事件通道（模拟 run 正常收尾），turn 的抽干循环随之结束。
 func (f *fakeManagedRunner) closeCurrent() {
 	f.mu.Lock()
 	ch := f.cur
@@ -118,7 +110,6 @@ func (f *fakeManagedRunner) closeCurrent() {
 	}
 }
 
-// sendCurrent 向当前事件通道发一个事件后关闭（模拟带 terminal error 的收场）。
 func (f *fakeManagedRunner) sendCurrent(evt *event.Event) {
 	f.mu.Lock()
 	ch := f.cur
@@ -136,7 +127,7 @@ func (f *fakeManagedRunner) sentMessages() []string {
 }
 
 func newDirectSubmitEngine(fake *fakeManagedRunner) *Engine {
-	e := GetEngineService("test") // retry 等策略字段就位
+	e := GetEngineService("test")
 	e.config.replace(&config.Config{})
 	e.AgentRunner_p = &Agentrunner{Runner: fake}
 	return e
@@ -161,14 +152,13 @@ func TestSubmitInputGateBusyAndIdle(t *testing.T) {
 	if !e.SubmitInput("hello") {
 		t.Fatal("空闲时必须接受提交")
 	}
-	<-fake.runCalled //等 turn 真正发起 Run（占坑同步、起跑异步）
+	<-fake.runCalled
 	if e.SubmitInput("second") {
 		t.Fatal("turn 进行中必须拒绝提交")
 	}
 	fake.closeCurrent()
 	waitIdle(t, e)
 
-	// 结束后恢复可提交
 	if !e.SubmitInput("again") {
 		t.Fatal("turn 结束后必须恢复可提交")
 	}
@@ -179,7 +169,6 @@ func TestSubmitInputGateBusyAndIdle(t *testing.T) {
 	if got := fake.runCount(); got != 2 {
 		t.Fatalf("Run 调用次数=%d, want 2", got)
 	}
-	// 用户输入两条都落了记录（挪自原 agentLoop 的职责）
 	if got := len(e.Records()); got != 2 {
 		t.Fatalf("用户记录条数=%d, want 2", got)
 	}
@@ -201,8 +190,6 @@ func TestSubmitInputEmptyRejected(t *testing.T) {
 	if got := fake.runCount(); got != 0 {
 		t.Fatalf("空输入不得触发 Run，got %d", got)
 	}
-	// 空输入不得动预算：预算充值语义只剩"流式健康证据"一源（轮内），
-	// 意外的空提交不是任何证据——静默充值会让耗尽的预算假装健康。
 	e.mu.Lock()
 	e.retry.streak = 2
 	e.mu.Unlock()
@@ -222,7 +209,7 @@ func TestInterruptCancelsCurrentRequestID(t *testing.T) {
 	e := newDirectSubmitEngine(fake)
 
 	e.SubmitInput("hello")
-	<-fake.runCalled // turn 已发起 Run，requestID 已记账
+	<-fake.runCalled
 
 	if !e.Interrupt() {
 		t.Fatal("运行期 Interrupt 必须返回 true")
@@ -231,7 +218,6 @@ func TestInterruptCancelsCurrentRequestID(t *testing.T) {
 	if len(ids) != 1 || ids[0] != fake.lastRunID() {
 		t.Fatalf("Cancel 收到 %v, want [%s]（当前 requestID）", ids, fake.lastRunID())
 	}
-	// 取消信号已发；关通道收尾
 	fake.closeCurrent()
 	waitIdle(t, e)
 }
@@ -240,7 +226,6 @@ func TestPendingCancelConsumedAtRunBoundary(t *testing.T) {
 	fake := newFakeManagedRunner()
 	e := newDirectSubmitEngine(fake)
 
-	// 模拟注册表空窗的 Esc：已占坑但 requestID 未铸（SubmitInput 后、首个 Run 前）
 	e.tryClaimRunning()
 	if !e.Interrupt() {
 		t.Fatal("空窗期 Interrupt 应返回 true（信号已接收）")
@@ -248,7 +233,7 @@ func TestPendingCancelConsumedAtRunBoundary(t *testing.T) {
 	if got := len(fake.cancelIDs()); got != 0 {
 		t.Fatalf("无 requestID 时不该调 Cancel, got %d", got)
 	}
-	e.turn("hello", "req-pending-cancel") // 同步跑：第一个 Run 边界应消费取消意图
+	e.turn("hello", "req-pending-cancel")
 
 	if got := fake.runCount(); got != 0 {
 		t.Fatal("取消意图必须在 Run 之前生效（不得发起 Run）")
@@ -265,12 +250,10 @@ func TestPendingCancelNotLeakedToNextTurn(t *testing.T) {
 	fake := newFakeManagedRunner()
 	e := newDirectSubmitEngine(fake)
 
-	// 占坑 → 空窗 Esc（置 pending）→ turn 无人消费即收尾（endTurn 清意图）
 	e.tryClaimRunning()
 	e.Interrupt()
 	e.endTurn()
 
-	// 下一轮输入不得被上一轮残留的取消意图误杀
 	if !e.SubmitInput("next") {
 		t.Fatal("收尾后必须可提交")
 	}
@@ -293,20 +276,18 @@ func TestRetryIsCleanEmptyInvocation(t *testing.T) {
 	if !e.SubmitInput("Q1") {
 		t.Fatal("空闲时必须接受提交")
 	}
-	<-fake.runCalled // 第一次 Run 已发起
+	<-fake.runCalled
 
-	// 压缩退避间隔（重铸已随 SubmitInput 同步完成，改 gap 只影响本轮节奏）
 	e.mu.Lock()
 	e.retry.gap = 5 * time.Millisecond
 	e.mu.Unlock()
 
-	// 第一次 Run 以 terminal error 收场（零 assistant 产出）
 	fake.sendCurrent(&event.Event{Response: &model.Response{
 		Done:  true,
 		Error: &model.ResponseError{Type: "api_error", Message: "boom"},
 	}})
 
-	<-fake.runCalled // 重试的第二次 Run
+	<-fake.runCalled
 	fake.closeCurrent()
 	waitIdle(t, e)
 
@@ -320,7 +301,6 @@ func TestRetryIsCleanEmptyInvocation(t *testing.T) {
 	if msgs[1] != "" {
 		t.Fatalf("重试 invocation=%q, want 空消息（干净重试，不喂错误详情）", msgs[1])
 	}
-	// 错误已记录（交还用户可读），错误详情没有变成发给模型的 prompt
 	recs := e.Records()
 	if len(recs) == 0 {
 		t.Fatal("terminal error 应产生错误记录")
@@ -338,7 +318,6 @@ func TestRetryControllerRegeneratedPerTurn(t *testing.T) {
 	fake := newFakeManagedRunner()
 	e := newDirectSubmitEngine(fake)
 
-	// 手工污染上一轮遗留状态（模拟极端场景：取消后未清场的残留）
 	e.mu.Lock()
 	e.retry.streak = 2
 	e.retry.retrying = true
@@ -348,7 +327,6 @@ func TestRetryControllerRegeneratedPerTurn(t *testing.T) {
 	if !e.SubmitInput("next") {
 		t.Fatal("提交必须成功")
 	}
-	// 重铸同步发生（SubmitInput 内、go turn 前）：此刻状态必须已归零
 	e.mu.Lock()
 	staleStreak, staleRetrying, staleCancel := e.retry.streak, e.retry.retrying, e.retry.cancelRequested
 	e.mu.Unlock()
@@ -356,7 +334,7 @@ func TestRetryControllerRegeneratedPerTurn(t *testing.T) {
 		t.Fatalf("重铸未生效: streak=%d retrying=%v cancel=%v", staleStreak, staleRetrying, staleCancel)
 	}
 
-	<-fake.runCalled // 上一轮的取消意图不误杀本轮
+	<-fake.runCalled
 	fake.closeCurrent()
 	waitIdle(t, e)
 	if got := noticeKind(t, e); got == NoticeCancelled {

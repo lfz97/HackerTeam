@@ -1,8 +1,3 @@
-// ctxbench — 评测上下文管理（摘要阈值 / compaction 预算）对"会话末态信息保真度"
-// 与 token 成本的影响，选出最优配置。各实验组共享一份内嵌唯一"事实锚点"的确定性
-// 长转录；摘要组走生产路径，保真度按锚点是否存活于末态有效上下文做确定性匹配。
-//
-// 运行示例：go run ./cmd/ctxbench -config ./.HackerTeam/HackerTeam.yaml [-smoke]
 package main
 
 import (
@@ -27,23 +22,19 @@ import (
 	fwsess "trpc.group/trpc-go/trpc-agent-go/session"
 )
 
-// ── 转录生成 ──
-
-// 事实锚点：Value 必须在末态上下文中可被唯一匹配。
 type Fact struct {
 	Kind    string // narr | tool-head | tool-mid | tool-tail
 	Value   string
 	Round   int
-	InUser  bool // narr：嵌在用户消息(true)还是助手消息(false)
+	InUser  bool // narr 嵌入用户(true)或助手(false)消息
 	EventID string
 }
 
 type Transcript struct {
-	Events    []event.Event
-	Facts     []Fact
-	Rounds    int
-	EstTokens int // tiktoken(cl100k) 估计——与 checker 同一计数空间
-	// RoundOfEvent[eventIdx] = round 序号；LastRoundEventStart 等按需计算。
+	Events       []event.Event
+	Facts        []Fact
+	Rounds       int
+	EstTokens    int // 与 checker 同空间的 tiktoken 估算
 	RoundOfEvent []int
 }
 
@@ -81,7 +72,7 @@ func factCode(rnd *rand.Rand, prefix string) string {
 	return fmt.Sprintf("%s-%s", prefix, string(b))
 }
 
-// makeTranscript 生成确定性转录，直到 tiktoken 估计达到 targetEstTokens。
+// makeTranscript 生成达到目标 token 数的确定性长转录。
 func makeTranscript(targetEstTokens int, counter model.TokenCounter) *Transcript {
 	rnd := rand.New(rand.NewSource(20261019))
 	tr := &Transcript{}
@@ -97,8 +88,6 @@ func makeTranscript(targetEstTokens int, counter model.TokenCounter) *Transcript
 
 	round := 0
 	for tr.EstTokens < targetEstTokens {
-		// 每轮：用户消息(~700t) + 助手文本(~700t) + 工具调用 + 工具结果(~2100t)；
-		// 叙事事实每 3 轮 1 个（用户/助手交替），工具事实每 4 轮 1 个。
 		wantNarr := round%3 == 0
 		wantTool := round%4 == 0
 		pos := []string{"tool-head", "tool-mid", "tool-tail"}[(round/4)%3]
@@ -144,7 +133,6 @@ func makeTranscript(targetEstTokens int, counter model.TokenCounter) *Transcript
 			}}},
 			}}, round)
 
-		// 工具结果 ~2100t，事实嵌在首/中/尾
 		bodyChars := 2800
 		body := filler(rnd, bodyChars)
 		if wantTool {
@@ -172,7 +160,6 @@ func makeTranscript(targetEstTokens int, counter model.TokenCounter) *Transcript
 			}}}},
 		}, round)
 
-		// 周期性 tiktoken 计数（每 5 轮），达标即停
 		if round%5 == 4 {
 			if n, err := countTokens(context.Background(), counter, tr.Events); err == nil {
 				tr.EstTokens = n
@@ -203,8 +190,6 @@ func countTokens(ctx context.Context, counter model.TokenCounter, events []event
 	}
 	return total, nil
 }
-
-// ── 计数装饰器：包装真实模型客户端，统计每次摘要调用的 usage ──
 
 type callLog struct {
 	PromptTokens     int     `json:"prompt_tokens"`
@@ -265,8 +250,6 @@ func (c *countingModel) stats() (calls []callLog, prompt, completion int) {
 	}
 	return append([]callLog(nil), c.calls...), prompt, completion
 }
-
-// ── 实验组 ──
 
 type ArmResult struct {
 	Arm            string  `json:"arm"`
@@ -378,7 +361,7 @@ func runSummaryArm(cfg config.Model, tr *Transcript, counter model.TokenCounter,
 	}
 	ctx := context.Background()
 
-	// 按轮推进（每轮 4 个事件；生产按事件粒度检查，轮粒度是保守近似）
+	// 按轮粒度推进检查，作为生产按事件粒度触发的保守近似
 	type summLog struct {
 		atEvent   int
 		estTokens int
@@ -388,7 +371,6 @@ func runSummaryArm(cfg config.Model, tr *Transcript, counter model.TokenCounter,
 	checkFrom := 0
 	for i := 0; i < len(tr.Events); i++ {
 		sess.Events = tr.Events[:i+1]
-		// 只在轮末（每轮最后一个事件）检查
 		isRoundEnd := i+1 == len(tr.Events) || tr.RoundOfEvent[i+1] != tr.RoundOfEvent[i]
 		if !isRoundEnd {
 			continue
@@ -411,7 +393,6 @@ func runSummaryArm(cfg config.Model, tr *Transcript, counter model.TokenCounter,
 	}
 	_ = checkFrom
 
-	// 末态有效上下文 = 最后一次摘要 + 边界之后的尾部事件
 	lastSummary := ""
 	if len(summaries) > 0 {
 		lastSummary = summaries[len(summaries)-1].text
@@ -443,12 +424,11 @@ func boundaryEventIndex(sess *fwsess.Session, tr *Transcript) int {
 			return i + 1
 		}
 	}
-	// 未找到（可能只剩时间戳边界）→ 保守返回 0（全部事件保留）
+	// 未找到边界事件时保守保留全部事件
 	return 0
 }
 
 func countFactsIn(facts []Fact, fromEventIdx int) int {
-	// 事实按 EventID 前缀 ev%05d 编码
 	n := 0
 	for _, f := range facts {
 		var idx int
@@ -459,9 +439,7 @@ func countFactsIn(facts []Fact, fromEventIdx int) int {
 	return n
 }
 
-// runCompactionArm compaction 预算组（无 API 成本）：模拟 v1.11.1 Pass1+Pass2 语义。
-// Pass1：非最近请求（KeepRecentRequests=1）中 token 超过 budget 的工具结果 → placeholder。
-// Pass2：任何超过 oversized(8192) 的工具结果 → 首尾保留截断。
+// runCompactionArm 模拟 Pass1 预算淘汰与 Pass2 超长截断，无模型调用成本。
 func runCompactionArm(tr *Transcript, counter model.TokenCounter, budget int) ArmResult {
 	arm := fmt.Sprintf("compact@%d", budget)
 	if budget == 0 {
@@ -482,7 +460,7 @@ func runCompactionArm(tr *Transcript, counter model.TokenCounter, budget int) Ar
 			tokens, _ := counter.CountTokens(ctx, m)
 			content := m.Content
 			inLastRound := tr.RoundOfEvent[i] >= lastRound
-			// Pass 2（与生产一致，作用于所有请求含当前）
+			// Pass 2 作用于包含当前轮在内的所有请求
 			if tokens > oversized {
 				runes := []rune(content)
 				keep := oversized / 2
@@ -492,7 +470,6 @@ func runCompactionArm(tr *Transcript, counter model.TokenCounter, budget int) Ar
 				content = string(runes[:keep]) + "\n[...output truncated...]\n" + string(runes[len(runes)-keep:])
 				tokens, _ = counter.CountTokens(ctx, model.Message{Content: content})
 			}
-			// Pass 1：历史（非最近请求）且超过预算 → placeholder
 			if budget > 0 && !inLastRound && tokens > budget {
 				content = "[Tool result omitted from raw history; use session_load to recover]"
 			}
@@ -572,7 +549,7 @@ func main() {
 	os.MkdirAll(*outDir, 0o755)
 	var results []ArmResult
 
-	// 每组完成立即落盘（JSONL 逐行追加）：进程被杀时已完成组的数据不丢。
+	// 每组完成即追加落盘，避免中断后丢失已完成结果
 	checkpoint := func(r ArmResult) {
 		results = append(results, r)
 		line, _ := json.Marshal(r)
@@ -584,28 +561,23 @@ func main() {
 		printTable(results)
 	}
 
-	// 基线
 	checkpoint(runBaselineArm(tr, counter))
 
-	// compaction 组（本地，无成本）
 	for _, b := range parseIntList(*budgets) {
 		fmt.Printf("== compaction budget %d ==\n", b)
 		checkpoint(runCompactionArm(tr, counter, b))
 	}
 
-	// 摘要阈值组（真实 API）
 	for _, t := range parseFloatList(*thresholds) {
 		fmt.Printf("== summary threshold %.2f ==\n", t)
 		checkpoint(runSummaryArm(cfg.Model, tr, counter, t))
 	}
 
-	// 组合组（真实 API）：摘要 + 尾部 compaction
 	for _, c := range parseComboList(*combos) {
 		fmt.Printf("== combo %.2f + compact %d ==\n", c.t, c.b)
 		checkpoint(runComboWithCompaction(cfg.Model, tr, counter, c.t, c.b))
 	}
 
-	// 结尾汇总（兼容旧格式；增量数据在 results.jsonl）
 	f, _ := json.MarshalIndent(results, "", "  ")
 	os.WriteFile(filepath.Join(*outDir, "results.json"), f, 0o644)
 	fmt.Printf("结果已写入 %s\n", filepath.Join(*outDir, "results.json"))
@@ -643,7 +615,6 @@ func runComboWithCompaction(cfg config.Model, tr *Transcript, counter model.Toke
 	}
 	boundary := boundaryEventIndex(sess, tr)
 	tail := tr.Events[boundary:]
-	// 叠加 compaction：尾部非最近轮且 >budget 的工具结果 → placeholder（模拟请求侧 Pass1）
 	var b strings.Builder
 	b.WriteString(lastSummary)
 	tokens := 0

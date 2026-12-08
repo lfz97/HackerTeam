@@ -55,7 +55,7 @@ func TestNewSummarizerThresholdDecision(t *testing.T) {
 		}
 	}
 
-	// Each block ~3,200 tokens under cl100k_base.
+	// 每段约 3200 tokens（cl100k_base）
 	chunk := strings.Repeat("alpha beta gamma delta ", 800)
 	chunkToks, err := counter.CountTokens(context.Background(), model.NewUserMessage(chunk))
 	if err != nil || chunkToks < 3000 || chunkToks > 3500 {
@@ -67,7 +67,7 @@ func TestNewSummarizerThresholdDecision(t *testing.T) {
 		for i := 0; i < priorTurns; i++ {
 			sess.Events = append(sess.Events, makeTurn(chunk)...)
 		}
-		// Active current turn (~3,200 tokens) MUST be skipped by WithSkipRecentContext.
+		// 当前活跃轮次应被 WithSkipRecentContext 跳过
 		sess.Events = append(sess.Events, makeTurn(chunk)...)
 		return sess
 	}
@@ -85,12 +85,12 @@ func TestNewSummarizerThresholdDecision(t *testing.T) {
 		Model: &fixedWindowModel{window: 10000},
 	})
 
-	// 2 prior turns (~6,400 tokens = 64% < 70%) + 1 active turn skipped -> must NOT trigger at 0.70.
+	// 2 轮历史约 6400 tokens（64%），低于 0.70 阈值不应触发
 	if prodSum.ShouldSummarizeWithContext(invCtx, buildSess(2)) {
 		t.Fatal("0.70 threshold should not trigger when prior history is ~64% and active turn is skipped")
 	}
 
-	// 4 half-chunks ~7,200 tokens (between 70% and 80%) + active turn skipped.
+	// 4 个半段约 7200 tokens，用于验证 0.70 触发而 0.80 不触发
 	halfChunk := strings.Repeat("alpha beta gamma delta ", 450)
 	halfToks, _ := counter.CountTokens(context.Background(), model.NewUserMessage(halfChunk))
 	sess72 := session.NewSession("HackerTeam", "u", "s-72")

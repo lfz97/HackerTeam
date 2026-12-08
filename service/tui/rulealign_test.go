@@ -1,8 +1,5 @@
 package tui
 
-// 表格规则线对齐回归测试：glamour 排版宽度必须扣掉 msgIndent 的 2 列缩进，
-// 否则规则线 ┼ 与正文行 │ 错位 2 列。
-
 import (
 	"strings"
 	"testing"
@@ -10,7 +7,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// ruleMisalignMD 现场抓取的触发用例：三列 + ✅ + 中英混合长内容 + 折行单元格。
 const ruleMisalignMD = `| 检查项 | 状态 | 结果 |
 |---|---|---|
 | 操作系统 Operating System | ✅ | 检测到 Linux 环境运行正常，主机名 hostname 为 LIFENGZHETB，默认 shell 为 bash/sh，命令选择策略按 Debian/RHEL 系规则执行 |
@@ -19,7 +15,6 @@ const ruleMisalignMD = `| 检查项 | 状态 | 结果 |
 | 配置目录 Config Directory | ✅ | 配置目录 /tmp/hbtest/.hyperbot 加载完成，含核心配置、skills 技能目录及运行日志 |`
 
 func TestTableRuleAlignment(t *testing.T) {
-	// 生产路径：renderBody（含 msgIndent 预算），applyViewText 不再改写
 	final := renderBody(ruleMisalignMD, 116)
 
 	var pos [][]int
@@ -46,7 +41,6 @@ func TestTableRuleAlignment(t *testing.T) {
 			t.Errorf("line %d 分隔符 %v 与表头 %v 不对齐（规则线/正文错位）", i, p, pos[0])
 		}
 	}
-	// 行宽不越界
 	for i, ln := range strings.Split(final, "\n") {
 		if w := ansi.StringWidth(ln); w > 116 {
 			t.Errorf("line %d 越界（宽度 %d）", i, w)

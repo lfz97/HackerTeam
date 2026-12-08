@@ -1,22 +1,17 @@
 package tui
 
-// 帧落地：pull 链产出的 frameMsg 在这里落到 model 状态上。
-
 import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 )
 
-// applyFrame 把 pull 链的一帧落到 model 上。
-//
-// 续链的 pullCmd 必须无条件排第一个：任何处理路径漏掉它，拉取链就断了。
-// 帧不做去重（重复帧是常态，去重交给 renderer 的整帧短路 + cell diff）；
-// 本函数的逐字段比较才是防线：未变时不触碰 viewport、不做布局重算。
+// applyFrame 将 pull 链产出的一帧状态同步到 TUI 模型。
 func (t *TUI) applyFrame(m frameMsg) (tea.Model, tea.Cmd) {
+	// pullCmd 必须无条件排在首位以维持拉取链不断
 	cmds := []tea.Cmd{t.pullCmd()}
 
-	if m.running != t.running { // spinner 门控是行为语义（Start/Stop），非优化
+	if m.running != t.running {
 		t.running = m.running
 		if m.running {
 			cmds = append(cmds, t.bottom.spinner.Start())
@@ -25,12 +20,7 @@ func (t *TUI) applyFrame(m frameMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// 帧无条件应用：各 callee 幂等，且帧只在引擎 version 变化时产生，
-	// 再加 diff 守卫只买到亚毫秒的省略，不值。
-	// 尾段消费检测（collapse.go）：旧帧有 tail:think、新帧没有 = 流式尾段
-	// 被定稿/边界消费，清一次展开状态（定稿即收起）。放在事件循环的状态
-	// 迁移处而非 compose 重放路径——重放每帧扫历史记录，会把用户刚点开的
-	// 展开抹掉。若新帧也有 tail:think（消费后新尾段已开局）则继承展开态。
+	// 仅当流式思考尾段从本帧消失时清理展开态，严禁放入 compose 重放路径
 	if _, was := spanByID(t.spans, tailThinkID); was {
 		if _, still := spanByID(m.spans, tailThinkID); !still {
 			t.expand.clearTail()
@@ -42,12 +32,7 @@ func (t *TUI) applyFrame(m frameMsg) (tea.Model, tea.Cmd) {
 	t.applyViewText(m.view)
 	t.recalcComponentSize()
 
-	// 点击锚定（collapse.go）：折叠切换重组后把目标块头部钉回点击时的
-	// 屏幕行，覆盖 applyViewText 的底部跟随——展开上方块时跳底很晃眼。
-	// 锚只消费一次；目标块消失（流式重组重排）则放弃锚定走常规跟随。
-	// 版本守卫：点击前已在飞的旧帧（expandVer 更小）不能消费锚点——否则
-	// 它把点击前的排版落到屏上，锚又已销毁，展开块会把视口顶走。旧帧直接
-	// 跳过，锚留给点击后 forceCompose 产出、带新版本的那一帧。
+	// 仅当帧版本不早于点击版本时消费滚动锚点，防止在飞旧帧销毁锚点并顶走视口
 	if a := t.anchor; a != nil && m.expandVer >= a.ver {
 		t.anchor = nil
 		if s, ok := spanByID(m.spans, a.id); ok {
@@ -55,17 +40,15 @@ func (t *TUI) applyFrame(m frameMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	// 终态：waitKey=true 的消息（init 错误等）已随 view 上屏，等任意键退出。
 	if m.fatal != nil && !t.fatalHandled {
 		t.fatalHandled = true
 		if m.fatal.WaitKey {
-			t.waitingKey = true // 任意键退出（keyMsgHandler 里拦截）
+			t.waitingKey = true
 		} else {
 			return t, tea.Quit
 		}
 	}
 
-	// 首次启动待配置：帧携带预填值（pull 侧一次性信号），打开常驻配置页。
 	if m.bootField != nil {
 		t.cfgPage.open(m.bootField)
 	}
@@ -73,25 +56,22 @@ func (t *TUI) applyFrame(m frameMsg) (tea.Model, tea.Cmd) {
 	return t, tea.Batch(cmds...)
 }
 
-// applyViewText 把视图全文写入 viewport（视口底部跟随）。
-// 不做任何改写/重排：compose 的产物即最终形态，宽度只有一个权威。
+// applyViewText 将视图全文写入视口并在原本贴底时保持跟随。
 func (t *TUI) applyViewText(text string) {
 	t.viewText = text
-	wasBottom := t.vp.AtBottom() // 必须在写入前获取：写入后内容变长，同一滚动位置会被误判成"不在底部"
+	// 必须在 SetContent 前获取贴底状态，否则内容增长后同一偏移会被误判为离开底部
+	wasBottom := t.vp.AtBottom()
 	t.vp.SetContent(strings.TrimRight(text, "\n"))
-	if wasBottom { // 在底部就跳底刷新，实现消息持续跟随
+	if wasBottom {
 		t.vp.GotoBottom()
 	}
 }
 
-// componentWidth 消息区/输入区的可用列宽（去掉两侧 padding）。
 func (t *TUI) componentWidth() int {
 	return t.width - t.leftPadding - t.rightPadding
 }
 
-// recalcPadding 固定两侧留白（basePad = 2 列），其余宽度全部分配给内容列
-// （对齐 pi / OpenCode stretch 全宽布局：全屏不留宽黑边）。
-// 须先于 applyViewText（其按 componentWidth 重排）。
+// recalcPadding 设置内容区两侧固定留白（须在 applyViewText 重排前调用）。
 func (t *TUI) recalcPadding() {
 	const basePad = 2
 	t.leftPadding = basePad

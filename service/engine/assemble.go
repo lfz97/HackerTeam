@@ -1,9 +1,5 @@
 package engine
 
-// assemble 引擎资产装配：Config、提示词、会话/记忆服务、内置工具。
-// 与 bootstrap 的检查分工：Check 只做路径存在性检查与默认文件落盘；
-// 这里在 absorb（路径已拷入引擎字段）之后由引擎创建真正的运行时对象。
-
 import (
 	"HackerTeam/service/engine/config"
 	"HackerTeam/service/engine/memory"
@@ -24,7 +20,7 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
-// assembleConfig 加载配置文件到引擎（⑥）。
+// assembleConfig 加载配置文件到引擎。
 func (e *Engine) assembleConfig() error {
 	cfg, err := config.LoadConfig(e.HackerTeamConfigPath)
 	if err != nil {
@@ -34,21 +30,14 @@ func (e *Engine) assembleConfig() error {
 	return nil
 }
 
-// summarizerResolver 每次摘要判定/生成时按当前配置代际构造摘要器：
-// reload 热重载后无需重建 SessionService 即可切到新一代 config.Model。
+// summarizerResolver 返回按当前配置快照构造摘要器的回调，使热重载无需重建 SessionService。
 func (e *Engine) summarizerResolver() func(context.Context, *framesession.Session) (summary.SessionSummarizer, error) {
 	return func(context.Context, *framesession.Session) (summary.SessionSummarizer, error) {
 		return session.NewSummarizer(e.config.snapshot().Model, e), nil
 	}
 }
 
-// buildSessionService 构建会话服务：默认 SQLite 持久化（<CWD>/.HackerTeam/session.db）。
-// 会话按工作目录归属：同 CWD 的多实例共享同一 db（WAL 等参数支撑并发读写），不同 CWD 各自独立。
-// 创建失败降级为内存服务（不阻断启动）：目录不存在则建目录重试一次，其余原因直接降级。
-// "路径不存在"用 os.Stat 判定而非解析驱动错误：go-sqlite3 的 CantOpen 不保证 errors.Is 到 fs.ErrNotExist。
-//
-// 摘要器注入动态外壳：模型配置在每次摘要时从 config 现取，
-// reload 热重载后无需重建 SessionService。
+// buildSessionService 构建按 CWD 归属的 SQLite 会话服务，不可用时降级为内存服务。
 func (e *Engine) buildSessionService() framesession.Service {
 	dbPath := filepath.Join(e.CWD, hackerTeamConfigFolder, sessionDBFileName)
 	summarizer := summary.NewDynamicSummarizer(e.summarizerResolver())
@@ -58,6 +47,7 @@ func (e *Engine) buildSessionService() framesession.Service {
 		return svc
 	}
 
+	// 使用 os.Stat 判定目录缺失，因为 go-sqlite3 的 CantOpen 错误不保证匹配 fs.ErrNotExist
 	if _, statErr := os.Stat(filepath.Dir(dbPath)); os.IsNotExist(statErr) {
 		if mkErr := os.MkdirAll(filepath.Dir(dbPath), os.ModePerm); mkErr != nil {
 			e.setNotice(NoticeWarning, fmt.Sprintf(
@@ -75,7 +65,7 @@ func (e *Engine) buildSessionService() framesession.Service {
 	return session.NewMemorySessionService(summarizer)
 }
 
-// buildMemoryService 构建 sqlite 记忆服务（⑨）。
+// buildMemoryService 初始化 SQLite 记忆服务。
 func (e *Engine) buildMemoryService() error {
 	memoryService, err := memory.NewSQLiteMemoryService(filepath.Join(e.ConfigFolderPath, memoryDBFileName))
 	if err != nil {
@@ -85,9 +75,7 @@ func (e *Engine) buildMemoryService() error {
 	return nil
 }
 
-// buildBuiltinAssets 内置 function 工具与共享 localexec 工具集（⑩）。
-// 作业表全进程一份：Manager 跨轮复用（上一轮提交的长任务下一轮仍可
-// status/output 续查），Operator 与 Worker 看到的是同一个命名空间。
+// buildBuiltinAssets 初始化内置文件工具与全进程共享的 localexec 作业表。
 func (e *Engine) buildBuiltinAssets() {
 	tools := []tool.Tool{}
 	tools = append(tools, functionTools.GetFileSystemTools()...)
@@ -97,12 +85,12 @@ func (e *Engine) buildBuiltinAssets() {
 	e.execToolSet = localexec.LocalExec()
 }
 
-// buildPrompts 构造环境上下文提示词与三个共享共识提示词片段（⑦，模板占位符替换）。
+// buildPrompts 渲染环境上下文与共享共识提示词模板。
 func (e *Engine) buildPrompts(agentName string) {
 	envPrompt_b, _ := PromptFiles.ReadFile("prompts/common/env.md")
 	prompt := string(envPrompt_b)
 	prompt = strings.ReplaceAll(prompt, "{{NAME}}", agentName)
-	// {{DATE}}/{{CWD}} 不注入：已由 BeforeModel 状态栏每次调用刷新提供
+	// {{DATE}} 与 {{CWD}} 由 BeforeModel 状态栏按次刷新，不写入静态环境提示词
 	zone, _ := time.Now().Zone()
 	prompt = strings.ReplaceAll(prompt, "{{TIMEZONE}}", fmt.Sprintf("%s (%s)", time.Now().Location().String(), zone))
 
@@ -126,7 +114,7 @@ func (e *Engine) buildPrompts(agentName string) {
 	prompt = strings.ReplaceAll(prompt, "{{HackerTeamConfig}}", hackerTeamConfig)
 	prompt = strings.ReplaceAll(prompt, "{{HackerTeamLogFile}}", hackerTeamLogFile)
 
-	//输出目录（每次运行按时间戳独立，便于事后审计；锚定 ExeDir，与 localexec/tooloutput 保持一致）
+	// 输出目录锚定 ExeDir，与 localexec/tooloutput 保持一致
 	now := time.Now().Format("20060102150405")
 	outDir := filepath.Join(e.ExeDir, outputDir, now)
 	prompt = strings.ReplaceAll(prompt, "{{OUTPUTDIR}}", outDir)
@@ -134,15 +122,12 @@ func (e *Engine) buildPrompts(agentName string) {
 	e.EnvPrompt = prompt
 	e.OutputDir = outDir
 
-	// 读取共享的 Command Execution 提示词片段（Operator/Worker 共用）
 	cmdExecBytes, _ := PromptFiles.ReadFile("prompts/common/command_execution.md")
 	e.CommandExecutionPrompt = string(cmdExecBytes)
 
-	// 读取共享的 Vuln Consensus 提示词片段（漏洞定义与定级共识）
 	vulnConsensusBytes, _ := PromptFiles.ReadFile("prompts/common/vuln_consensus.md")
 	e.VulnConsensusPrompt = string(vulnConsensusBytes)
 
-	// 读取共享的 Output Consensus 提示词片段（结果输出规范）
 	toolConsensusBytes, _ := PromptFiles.ReadFile("prompts/common/output_consensus.md")
 	e.OutputConsensusPrompt = string(toolConsensusBytes)
 }

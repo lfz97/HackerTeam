@@ -61,12 +61,10 @@ func TestComposeViewTracksTodoWithStrikethroughAndCollapsesOnUserPrompt(t *testi
 		todoUserRecord(t, "帮我整理 todo"),
 		todoToolCallRecord(t, "message", "c1", `{"todos":[{"content":"读取配置","activeForm":"正在读取配置","status":"in_progress"},{"content":"修复渲染","activeForm":"正在修复渲染","status":"pending"}]}`),
 		todoToolResultRecord(t, "c1", okRes),
-		// 第二次更新：第一条 completed，第二条 in_progress；同时模拟 stream delta+message 重复拼接
 		todoToolCallRecord(t, "delta", "c2", `{"todos":[{"content":"读取配置","activeForm":"正在读取配置","status":"completed"},`),
 		todoToolCallRecord(t, "delta", "c2", `{"content":"修复渲染","activeForm":"正在修复渲染","status":"in_progress"}]}`),
 		todoToolCallRecord(t, "message", "c2", `{"todos":[{"content":"读取配置","activeForm":"正在读取配置","status":"completed"},{"content":"修复渲染","activeForm":"正在修复渲染","status":"in_progress"}]}`),
 		todoToolResultRecord(t, "c2", okRes),
-		// 第三次校验失败的调用不得覆盖有效清单
 		todoToolCallRecord(t, "message", "c3", `{"todos":[{"content":"坏数据","activeForm":"坏数据","status":"in_progress"}]}`),
 		todoToolResultRecord(t, "c3", errRes),
 	}
@@ -90,7 +88,6 @@ func TestComposeViewTracksTodoWithStrikethroughAndCollapsesOnUserPrompt(t *testi
 		t.Fatalf("failed todo_write call leaked into todo bar:\n%s", plain)
 	}
 
-	// 全部 completed 后本轮仍保留展示全部划线项
 	eng.records = append(eng.records,
 		todoToolCallRecord(t, "message", "c4", `{"todos":[{"content":"读取配置","activeForm":"正在读取配置","status":"completed"},{"content":"修复渲染","activeForm":"正在修复渲染","status":"completed"}]}`),
 		todoToolResultRecord(t, "c4", okRes),
@@ -104,7 +101,6 @@ func TestComposeViewTracksTodoWithStrikethroughAndCollapsesOnUserPrompt(t *testi
 		}
 	}
 
-	// 用户手动提交下一条 prompt 时收起 todo 栏
 	eng.records = append(eng.records, todoUserRecord(t, "继续下一件事"))
 	_, _ = tu.composeView(tu.pull)
 	if tu.pull.todo != "" {
@@ -128,7 +124,6 @@ func TestComposeViewKeepsIncompleteTodoAcrossFollowUpUserPromptAndClearsOnNew(t 
 		t.Fatalf("unfinished todo list should remain visible across follow-up prompt:\n%s", plain)
 	}
 
-	// /new 边界强制清空清单
 	eng.records = append(eng.records, todoSlashRecord(t, "/new"))
 	_, _ = tu.composeView(tu.pull)
 	if tu.pull.todo != "" {
@@ -151,7 +146,6 @@ func TestRenderTodoBarCapsItemsAndFitsWidth(t *testing.T) {
 	}
 	out := renderTodoBar(items, 36)
 	lines := strings.Split(out, "\n")
-	// 1 header + 8 capped items + 1 summary = 10 lines
 	if len(lines) != 10 {
 		t.Fatalf("expected 10 lines (header + 8 capped items + summary), got %d:\n%s", len(lines), ansi.Strip(out))
 	}

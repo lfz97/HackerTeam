@@ -1,5 +1,3 @@
-// toolsize — 从真实 session.db 统计工具结果的 token 尺寸分布，
-// 为 compaction Pass-1 预算选择提供实测依据（与生产同一 tiktoken 计数器）。
 package main
 
 import (
@@ -44,7 +42,7 @@ func main() {
 
 	ctx := context.Background()
 	var sizes []int
-	var toolNames = map[string][]int{} // toolName -> sizes
+	var toolNames = map[string][]int{}
 	var total int
 	for rows.Next() {
 		var raw []byte
@@ -95,7 +93,6 @@ func main() {
 		}
 		fmt.Printf("  budget=%6d: 存活 %5.1f%%  (保留 %d/%d)\n", b, 100*float64(cnt)/float64(len(sizes)), cnt, len(sizes))
 	}
-	// 占用侧：全部保留 vs 各预算保留的总 token
 	sum := 0
 	for _, s := range sizes {
 		sum += s

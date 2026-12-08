@@ -1,8 +1,5 @@
 package tui
 
-// 工具块的 chroma 语法高亮，配色与 markdownStyle() 一致。无缓存：高亮
-// 成本毫秒级不可感知，渲染管线保持无全局可变状态。
-
 import (
 	"bytes"
 	"fmt"
@@ -18,7 +15,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// codeStyle 项目调色板映射到 chroma style（一次性构建）。
+// codeStyle 构建工具代码块共用的 chroma 配色主题。
 var codeStyle = sync.OnceValue(func() *chroma.Style {
 	s, _ := chroma.NewStyle("hyperbot", chroma.StyleEntries{
 		chroma.Text:          "#BFBCC8",
@@ -39,7 +36,7 @@ var codeStyle = sync.OnceValue(func() *chroma.Style {
 	return s
 })
 
-// lexerFor 按文件名选 lexer；匹配不上用内容分析兜底，再兜 Fallback。
+// lexerFor 按文件名或内容探测选择 chroma 词法分析器。
 func lexerFor(filename, source string) chroma.Lexer {
 	l := lexers.Match(filename)
 	if l == nil {
@@ -51,12 +48,10 @@ func lexerFor(filename, source string) chroma.Lexer {
 	return l
 }
 
-// highlightCode 源码 → 24-bit ANSI 高亮。bg 非 nil 时每个 token 的 SGR
-// 自带底色（diff 条纹用）——底色跟着 token 走，chroma 的逐 token reset 冲不掉。
+// highlightCode 为源码生成 24-bit ANSI 高亮（bg 非 nil 时将底色写入每个 token）。
 func highlightCode(source, filename string, bg color.Color) string {
 	l := lexerFor(filename, source)
-	// 不用 TokeniseOptions{EnsureLF: true}：chroma v2.27.0 会触发 lexer
-	// "unknown state" panic，nil options 正常。
+	// 禁用 TokeniseOptions{EnsureLF: true}，避免 chroma v2.27.0 触发 "unknown state" panic
 	it, err := l.Tokenise(nil, source)
 	if err != nil {
 		return source
@@ -68,8 +63,7 @@ func highlightCode(source, filename string, bg color.Color) string {
 	return buf.String()
 }
 
-// chromaFormatter bg==nil 走 terminal16m；否则逐 token 用 lipgloss 渲染，
-// 语法前景色 + 强制底色（crush internal/ui/xchroma 同款分层）。
+// chromaFormatter 返回 terminal16m 或强制注入底色的 chroma 格式化器。
 func chromaFormatter(bg color.Color) chroma.Formatter {
 	if bg == nil {
 		if f := formatters.Get("terminal16m"); f != nil {
@@ -101,8 +95,7 @@ func chromaFormatter(bg color.Color) chroma.Formatter {
 	})
 }
 
-// codeBlockLines 高亮代码块：行号列（most-subtle 右对齐，从 startLine 起算）+
-// chroma 高亮 + blockMaxLines 截断与尾注。
+// codeBlockLines 渲染带起始行号、语法高亮及行数截断的代码块。
 func codeBlockLines(path, content string, startLine, avail int) []string {
 	if avail < 10 {
 		avail = 10
@@ -115,9 +108,9 @@ func codeBlockLines(path, content string, startLine, avail int) []string {
 	if total > blockMaxLines {
 		lines = lines[:blockMaxLines]
 	}
-	// 高亮整段再按行拆：块内多行 token（块注释等）颜色上下文连续
+	// 整段高亮后再拆行，保证跨行语法块颜色连续
 	hl := strings.Split(highlightCode(strings.Join(lines, "\n"), path, nil), "\n")
-	if len(hl) < len(lines) { // 高亮输出行数异常时兜底原文
+	if len(hl) < len(lines) {
 		hl = lines
 	}
 	maxLine := startLine + len(lines) - 1

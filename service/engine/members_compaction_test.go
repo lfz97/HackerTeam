@@ -104,7 +104,6 @@ func (m *scriptedModel) GenerateContent(_ context.Context, req *model.Request) (
 	var resp *model.Response
 	switch step {
 	case 0:
-		// Turn 1 call #1: invoke dummy_fetch for medium (~12K) payload
 		resp = &model.Response{
 			ID:   "resp-0",
 			Done: true,
@@ -124,7 +123,6 @@ func (m *scriptedModel) GenerateContent(_ context.Context, req *model.Request) (
 			}},
 		}
 	case 3:
-		// Turn 3 call #1: invoke dummy_fetch for huge (~28K) payload
 		resp = &model.Response{
 			ID:   "resp-3",
 			Done: true,
@@ -165,14 +163,12 @@ func TestContextCompactionOptionsBehavioral1M(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	// ~12K tokens (> 8K old limit, < 24K/32K new limits)
 	mediumPayload := "MEDIUM_HEAD\n" + strings.Repeat("alpha beta gamma delta ", 3000) + "\nMEDIUM_TAIL"
 	medToks, _ := counter.CountTokens(ctx, model.Message{Role: model.RoleTool, ToolName: "dummy_fetch", Content: mediumPayload})
 	if medToks <= 8192 || medToks >= 24576 {
 		t.Fatalf("expected medium payload between 8192 and 24576 tokens, got %d", medToks)
 	}
 
-	// ~28K tokens (> 24,576 Pass 2 limit)
 	hugePayload := "HUGE_HEAD\n" + strings.Repeat("alpha beta gamma delta ", 7000) + "\nHUGE_TAIL"
 	hugeToks, _ := counter.CountTokens(ctx, model.Message{Role: model.RoleTool, ToolName: "dummy_fetch", Content: hugePayload})
 	if hugeToks <= 24576 {
@@ -218,11 +214,9 @@ func TestContextCompactionOptionsBehavioral1M(t *testing.T) {
 		}
 	}
 
-	// Turn 1: fetches 12K mediumPayload
 	runTurn("t1")
-	// Turn 2: regular turn so Turn 1 leaves KeepRecentRequests=1 protection zone
+	// 推进一轮使 Turn 1 离开 KeepRecentRequests=1 保护区
 	runTurn("t2")
-	// Turn 3: fetches 28K hugePayload; step 4 sees both historical mediumPayload & current hugePayload
 	runTurn("t3")
 
 	sm.mu.Lock()
@@ -231,10 +225,6 @@ func TestContextCompactionOptionsBehavioral1M(t *testing.T) {
 		t.Fatalf("expected >=5 model requests, got %d", len(sm.requests))
 	}
 
-	// Verify Turn 3 step 4 request:
-	// 1) Does not expose session_load / session_search
-	// 2) Turn 1's 12K tool output is STILL intact (NO [elided], NO Pass 2 truncation) -> KV cache preserved!
-	// 3) Step 4's 28K hugePayload IS truncated by Pass 2 (24,576) WITHOUT "; session_load]" recovery hint!
 	req4 := sm.requests[4]
 	if _, hasLoad := req4.Tools["session_load"]; hasLoad {
 		t.Fatal("req4 must not expose session_load tool")

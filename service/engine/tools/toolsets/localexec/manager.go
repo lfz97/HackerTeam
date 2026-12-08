@@ -17,7 +17,7 @@ import (
 	"github.com/creack/pty"
 )
 
-// Submit 创建任务但不启动
+// Submit 创建待执行任务并返回任务 ID。
 func (m *Manager) Submit(opts SubmitOptions) string {
 	id := randomID()
 	job := &Job{SubmitOptions: opts, ID: id, status: StatusPending, createdAt: time.Now()}
@@ -27,10 +27,10 @@ func (m *Manager) Submit(opts SubmitOptions) string {
 	return id
 }
 
-// Start 启动任务
+// Start 启动指定任务。
 func (m *Manager) Start(id string) error {
 
-	// Windows 不支持 PTY，降级使用普通 pipe
+	// Windows 不支持 PTY，降级使用普通管道
 	if runtime.GOOS == "windows" {
 		err := m.startCmdWithPipe(id)
 		return err
@@ -53,13 +53,10 @@ func (m *Manager) startCmdWithPipe(id string) error {
 		return errors.New("job not in pending status")
 	}
 	cmd := buildCmd(job.SubmitOptions)
-	// 用非 *os.File 的 writer 让 exec 自己起拷贝 goroutine，而不是 StdoutPipe +
-	// 自建拷贝：StdoutPipe 的读端归 Wait 关，Wait 一返回未排空的输出就被静默丢弃；
-	// 这样 Wait 会等拷贝全部结束，「状态为 done 时输出必然完整」由结构保证。
+	// 使用非 *os.File writer 让 cmd.Wait 等待拷贝 goroutine 完成，避免 StdoutPipe 提前关闭丢输出
 	cmd.Stdout = lockedWriter{mu: &job.mu, buf: &job.stdoutBuf}
 	cmd.Stderr = lockedWriter{mu: &job.mu, buf: &job.stderrBuf}
-	// WaitDelay 兜底：进程已退出但其派生的后台进程仍攥着写端，EOF 永远不来。
-	// 计时器在进程退出后才启动，长跑命令不受影响。
+	// 进程退出后若子孙进程仍持有管道写端，WaitDelay 超时后强制关闭防 Wait 永久阻塞
 	cmd.WaitDelay = pipeWaitDelay
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -79,8 +76,7 @@ func (m *Manager) startCmdWithPipe(id string) error {
 	job.startedAt = time.Now()
 	go func() {
 		err := cmd.Wait()
-		// ErrWaitDelay 含义是「输出没收全」而非「命令失败」（进程失败时退出错误优先），
-		// 按成功处理，退出码仍是 0。
+		// ErrWaitDelay 仅表示管道未按时 EOF，不代表进程非零退出，按成功处理
 		if errors.Is(err, exec.ErrWaitDelay) {
 			err = nil
 		}
@@ -116,7 +112,7 @@ func (m *Manager) startCmdWithPty(id string) error {
 		return errors.New("job not in pending status")
 	}
 	cmd := buildCmd(job.SubmitOptions)
-	// Unix: 用 PTY 替代普通 pipe，避免 ssh/sudo 等直接写 /dev/tty 破坏 TUI
+	// Unix 下用 PTY 替代普通管道，避免 ssh/sudo 等直接写 /dev/tty 破坏 TUI
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
 		job.status = StatusFailed
@@ -124,14 +120,14 @@ func (m *Manager) startCmdWithPty(id string) error {
 		return err
 	}
 	job.ptmx = ptmx
-	job.stdin = nil // stdin 经 ptmx 写入，不再需要 pipe
+	job.stdin = nil // stdin 经 ptmx 写入
 
 	job.cmd = cmd
 	job.pid = cmd.Process.Pid
 	job.status = StatusRunning
 	job.startedAt = time.Now()
 
-	// stdout/stderr 合并在 ptmx 一个 fd 里读
+	// PTY 模式下 stdout 与 stderr 合并至 ptmx 读取
 	copyDone := make(chan struct{})
 	go func() {
 		copyStream(ptmx, &job.stdoutBuf, &job.mu)
@@ -140,8 +136,7 @@ func (m *Manager) startCmdWithPty(id string) error {
 
 	go func() {
 		err := cmd.Wait()
-		// 等拷贝 goroutine 把剩余输出写完再置状态，避免调用方看到 done 却读到
-		// 截断的输出；若命令派生了持有 tty 的后台进程迟迟不 EOF，超时强制关闭防永久阻塞。
+		// 等待输出拷贝完成后再更新状态；超时未 EOF 时关闭 ptmx 防止后台子进程挂死
 		select {
 		case <-copyDone:
 		case <-time.After(time.Second):
@@ -152,7 +147,7 @@ func (m *Manager) startCmdWithPty(id string) error {
 		job.mu.Lock()
 		defer job.mu.Unlock()
 		job.endedAt = time.Now()
-		job.pid = 0 // 进程已结束，PID无效
+		job.pid = 0
 		if err != nil {
 			if job.status != StatusKilled {
 				job.status = StatusFailed
@@ -186,7 +181,7 @@ func statusSnapshot(job *Job) StatusInfo {
 	}
 }
 
-// Status 返回某任务状态
+// Status 查询指定任务状态。
 func (m *Manager) Status(id string) StatusInfo {
 	job := m.get(id)
 	if job == nil {
@@ -195,7 +190,7 @@ func (m *Manager) Status(id string) StatusInfo {
 	return statusSnapshot(job)
 }
 
-// StatusAll 返回全部任务的状态
+// StatusAll 返回所有任务的状态快照。
 func (m *Manager) StatusAll() []StatusInfo {
 	m.mu.RLock()
 	jobs := make([]*Job, 0, len(m.jobs))
@@ -211,7 +206,7 @@ func (m *Manager) StatusAll() []StatusInfo {
 	return res
 }
 
-// Output 返回输出
+// Output 读取指定任务的标准输出或标准错误缓冲副本。
 func (m *Manager) Output(id string, opts OutputOptions) ([]byte, error) {
 	job := m.get(id)
 	if job == nil {
@@ -226,13 +221,13 @@ func (m *Manager) Output(id string, opts OutputOptions) ([]byte, error) {
 		buf = &job.stdoutBuf
 	}
 	data := buf.Bytes()
-	// 持锁期间复制一份再返回，避免调用方在锁外使用 buffer 底层数组时与写入竞争
+	// 持锁复制字节切片，防止锁外读取与写入竞争
 	out := make([]byte, len(data))
 	copy(out, data)
 	return out, nil
 }
 
-// WriteStdin 写入stdin
+// WriteStdin 向运行中任务的标准输入写入数据。
 func (m *Manager) WriteStdin(id string, data []byte) error {
 	job := m.get(id)
 	if job == nil {
@@ -243,7 +238,6 @@ func (m *Manager) WriteStdin(id string, data []byte) error {
 	if job.status != StatusRunning {
 		return errors.New("job not running")
 	}
-	// PTY 模式下通过 master fd 写入，普通 pipe 模式通过 stdin pipe 写入
 	if job.ptmx != nil {
 		_, err := job.ptmx.Write(data)
 		return err
@@ -255,8 +249,7 @@ func (m *Manager) WriteStdin(id string, data []byte) error {
 	return err
 }
 
-// signals 仅收录 Windows 的 syscall 包同样定义的信号常量，保证跨平台编译；
-// Windows 走 Kill 分支，不会真的用到这些值。
+// signals 仅收录各平台 syscall 均定义的信号常量以保证跨平台编译。
 var signals = map[string]syscall.Signal{
 	"HUP":  syscall.SIGHUP,
 	"INT":  syscall.SIGINT,
@@ -266,7 +259,7 @@ var signals = map[string]syscall.Signal{
 	"KILL": syscall.SIGKILL,
 }
 
-// Signal 发送信号（Windows仅支持Kill作为强制结束）
+// Signal 向运行中任务发送信号（Windows 统一降级为强制终止）。
 func (m *Manager) Signal(id, signal string) error {
 	job := m.get(id)
 	if job == nil {
@@ -281,11 +274,9 @@ func (m *Manager) Signal(id, signal string) error {
 		return errors.New("process not available")
 	}
 	if runtime.GOOS == "windows" {
-		// 简化：Windows不区分信号，统一Kill
 		return job.cmd.Process.Kill()
 	}
-	// 非Windows：SIGTERM 必须真发 TERM，用 Kill 代替会让进程的 trap/清理逻辑
-	// 完全没机会执行，表现与 SIGKILL 无异
+	// 必须传递真实信号以便目标进程执行 trap 清理逻辑
 	name := strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(signal), "SIG"))
 	sig, ok := signals[name]
 	if !ok {
@@ -294,7 +285,7 @@ func (m *Manager) Signal(id, signal string) error {
 	return job.cmd.Process.Signal(sig)
 }
 
-// Kill 强制结束
+// Kill 强制终止指定任务并关闭 PTY。
 func (m *Manager) Kill(id string) error {
 	job := m.get(id)
 	if job == nil {
@@ -317,16 +308,13 @@ func (m *Manager) Kill(id string) error {
 	return nil
 }
 
-// 内部工具
 func (m *Manager) get(id string) *Job {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.jobs[id]
 }
 
-// copyStream 分块读取 r 写入 buf，每块写入时短暂持有 mu，与 Output 的读取互斥；
-// 不全程持锁，保证命令运行中也能读到已产生的输出。
-// 仅 PTY 模式使用：ptmx 由我们自己读；pipe 模式由 exec 经 lockedWriter 写入。
+// copyStream 分块读取流并按块加锁写入缓冲，允许运行期间并发读取已产生输出。
 func copyStream(r io.Reader, buf *bytes.Buffer, mu *sync.Mutex) {
 	b := make([]byte, 32*1024)
 	for {
@@ -342,11 +330,10 @@ func copyStream(r io.Reader, buf *bytes.Buffer, mu *sync.Mutex) {
 	}
 }
 
-// pipeWaitDelay 是 pipe 模式下进程退出后等输出收全的上限，超时即关闭管道按成功收尾。
+// pipeWaitDelay 限制 pipe 模式下进程退出后等待输出收全的最大时长。
 const pipeWaitDelay = 2 * time.Second
 
-// lockedWriter 把 exec 拷贝 goroutine 写来的输出转进 buf，每批数据短暂持有 mu。
-// 刻意复用 Job 自己的 mu 与 buf：Output() 在同一对组合上读取，共用一把锁才不竞争。
+// lockedWriter 复用 Job 的互斥锁保护输出缓冲写入，确保与 Output 并发安全。
 type lockedWriter struct {
 	mu  *sync.Mutex
 	buf *bytes.Buffer

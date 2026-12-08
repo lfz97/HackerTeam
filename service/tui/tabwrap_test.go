@@ -7,8 +7,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// ANSI 宽度测量把 \t 计为 0 列而终端展开到制表位——含 tab 的行"测量达标、
-// 实际超宽"，被终端硬换行。修复：内容入口统一把 tab 展开为 4 空格。
 func TestCleanBlockExpandsTabs(t *testing.T) {
 	if got := cleanBlock("a\tb\tc"); got != "a    b    c" {
 		t.Fatalf("cleanBlock tabs = %q, want expanded to 4 spaces", got)
@@ -22,7 +20,6 @@ func TestCompactLineExpandsTabs(t *testing.T) {
 }
 
 func TestBlockWithTabsNoOverflow(t *testing.T) {
-	// 真实形态：日志行含 tab 分隔（测量低估 → 旧版不折行 → 终端越界）
 	logLine := "2026-10-13T14:07:41+08:00\tDEBUG\tprocessor/identity.go:121\tIdentity request processor: sent preprocessing event"
 	out := toolView("command_run",
 		[]byte(`{"process":"bash","args":["-c","tail"]}`),
@@ -39,7 +36,6 @@ func TestBlockWithTabsNoOverflow(t *testing.T) {
 	}
 }
 
-// quoteJSON 把含换行/引号的文本编码为 JSON 字符串字面量（测试构造用）。
 func quoteJSON(s string) string {
 	var b strings.Builder
 	for _, r := range s {

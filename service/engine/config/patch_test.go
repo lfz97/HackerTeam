@@ -40,8 +40,7 @@ func TestUpdateModelFields(t *testing.T) {
 		t.Fatalf("UpdateModelFields: %v", err)
 	}
 
-	//注释不做断言：yaml.Marshal 重建文件，注释有意不保留。
-	//整文件仍需可解析，且值与结构正确。
+	// yaml.Marshal 重建文件不保留注释，此处仅验证字段与结构
 	cfg, err := LoadConfig(path)
 	if err != nil {
 		t.Fatalf("updated yaml unparseable: %v", err)
@@ -51,7 +50,6 @@ func TestUpdateModelFields(t *testing.T) {
 		t.Fatalf("values not applied: %+v", cfg.Model)
 	}
 
-	//未提交的 model 字段与块外结构按原值回写
 	if cfg.Model.ContextWindow != 128000 {
 		t.Errorf("untouched field changed: contextwindow=%d", cfg.Model.ContextWindow)
 	}
@@ -70,8 +68,6 @@ func TestUpdateModelFieldsMissingFile(t *testing.T) {
 	}
 }
 
-// TestUpdateModelFieldsTemplate 用真实内嵌模板做整文件读-改-写回归：
-// 模板（含 observability 默认段）经更新后仍可被 LoadConfig 正确解析。
 func TestUpdateModelFieldsTemplate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "HackerTeam.yaml")
 	if err := os.WriteFile(path, []byte(Template), 0644); err != nil {
@@ -97,8 +93,7 @@ func TestUpdateModelFieldsTemplate(t *testing.T) {
 		t.Fatalf("values not applied: %+v", cfg.Model)
 	}
 
-	//模板默认段与未提交字段保留（{USERID} 直写模板属预期，替换发生在 bootstrap；
-	//模板 mcp 段默认全注释，应为空列表）
+	// 模板中的 {USERID} 占位符由 bootstrap 替换，此处按原值保留；默认注释的 mcp 段应为空
 	if cfg.User.UserID != "{USERID}" {
 		t.Errorf("user block lost: %+v", cfg.User)
 	}

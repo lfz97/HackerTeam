@@ -1,12 +1,5 @@
 package tui
 
-// 斜杠命令注册表、分发与补全浮层的行为测试。
-//
-// 浮层的显隐是输入框内容的派生结果（无独立开关、无打开快捷键），这条不变量
-// 曾经被破坏过——按键没转发给 textarea 就用旧值匹配、浮层开着时的分支直接
-// return nil 吞掉按键，两者叠加的表现是"敲 / 弹全量、继续打字清单不更新"。
-// 下面的用例把它钉住：清单必须随输入实时重算，且失去斜杠前缀自动收起。
-
 import (
 	"errors"
 	"strings"
@@ -15,8 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// recordingView 在 fakeView（composebench_test.go）之上加调用记录，用来断言
-// dispatchSlash 确实把命令送到了对应的引擎能力接口、普通输入确实走了 submitInput。
+// recordingView 记录斜杠命令与输入提交调用以供断言。
 type recordingView struct {
 	fakeView
 	shutdown, newConv, clear int
@@ -43,8 +35,6 @@ func (r *recordingView) StartGoal(objective string) error {
 	return nil
 }
 
-// newSlashTestTUI 组一个够跑按键路径的最小 TUI：width/height 留 0，
-// recalcComponentSize 会在开头早退，因此不需要 bottom/spinner 等组件。
 func newSlashTestTUI() (*TUI, *recordingView) {
 	e := &recordingView{}
 	ta, _ := NewPrettyTextArea(0, 1, 0)
@@ -65,7 +55,6 @@ func TestSlashToken(t *testing.T) {
 	}{
 		{"/", true}, {"/re", true}, {"/resume", true},
 		{"", false}, {"re", false}, {"hello", false}, {"a/b", false},
-		//含空白 = 用户已经在写命令参数（或本就是普通消息），补全没有意义
 		{"/resume ", false}, {"/re sume", false}, {"/resume x", false},
 	}
 	for _, c := range cases {
@@ -84,15 +73,15 @@ func TestSlashPopupVisibilityIsDerived(t *testing.T) {
 		wantCount   int
 		wantFirst   string
 	}{
-		{"/", true, len(slashRegistry), slashRegistry[0].cmd}, //单敲 / = 全量清单
-		{"/re", true, 1, "/resume"},                           //前缀过滤
+		{"/", true, len(slashRegistry), slashRegistry[0].cmd},
+		{"/re", true, 1, "/resume"},
 		{"/n", true, 1, "/new"},
 		{"/c", true, 1, "/clear"},
 		{"/g", true, 1, "/goal"},
 		{"/e", true, 1, "/exit"},
-		{"/zzz", false, 0, ""},     //无匹配 → 收起
-		{"hello", false, 0, ""},    //普通聊天 → 收起（且不触发过滤）
-		{"/resume ", false, 0, ""}, //已在写参数 → 收起
+		{"/zzz", false, 0, ""},
+		{"hello", false, 0, ""},
+		{"/resume ", false, 0, ""},
 		{"", false, 0, ""},
 	}
 	for _, c := range cases {
@@ -114,8 +103,6 @@ func TestSlashPopupVisibilityIsDerived(t *testing.T) {
 	}
 }
 
-// 清单每次重算都必须把选中项归零，否则上一次的选择会残留在新清单上
-// （新清单更短时还会让 selectedCmd 越界返回 ok=false，enter 变成空操作）。
 func TestSlashPopupSetItemsResetsIndex(t *testing.T) {
 	tt, _ := newSlashTestTUI()
 	tt.ta.SetValue("/")
@@ -135,8 +122,6 @@ func TestSlashPopupSetItemsResetsIndex(t *testing.T) {
 	}
 }
 
-// moveUp/moveDown 的取模除数是 len(items)、selectedCmd 是裸索引：
-// 空清单必须早退，否则 integer divide by zero / index out of range。
 func TestSlashPopupEmptyListGuards(t *testing.T) {
 	s := newSlashPopup()
 	s.moveUp()
@@ -172,7 +157,6 @@ func TestDispatchSlash(t *testing.T) {
 		t.Errorf("ClearRecords calls=%d, want 2", e.clear)
 	}
 
-	///resume 无候选（fakeView 的 ListResumeItems 返回 "[]"）时不开弹框
 	if res := tt.dispatchSlash("/resume"); !res.handled || res.cmd != nil {
 		t.Errorf("/resume handled=%v cmd=%v, want true/nil", res.handled, res.cmd)
 	}
@@ -187,7 +171,6 @@ func TestDispatchSlash(t *testing.T) {
 		t.Errorf("Shutdown calls=%d, want 1", e.shutdown)
 	}
 
-	// /goal 一段式：objective 作为 prompt 返回，由 handler 走正常 submitInput。
 	res := tt.dispatchSlash("/goal investigate 10.0.0.1")
 	if !res.handled || res.prompt != "investigate 10.0.0.1" {
 		t.Errorf("/goal handled=%v prompt=%q, want true/objective", res.handled, res.prompt)
@@ -196,16 +179,12 @@ func TestDispatchSlash(t *testing.T) {
 		t.Errorf("StartGoal objective=%q, want %q", e.goalObjective, "investigate 10.0.0.1")
 	}
 
-	// 空 objective 仍算命令（不能泄漏成普通输入），但没有 prompt 可提交；
-	// 保留输入便于用户补全 objective。
 	res = tt.dispatchSlash("/goal")
 	if !res.handled || res.prompt != "" || !res.keepInput {
 		t.Errorf("/goal(empty) handled=%v prompt=%q keep=%v, want true/empty/true",
 			res.handled, res.prompt, res.keepInput)
 	}
 
-	//未登记的输入必须 handled=false，由调用方按普通输入兜底提交给引擎。
-	//绝不能因为"以 / 开头"就当命令吞掉。
 	for _, in := range []string{"/bogus", "/resumeX", "/new2", "/goalkeeper", "hello", "/", ""} {
 		if res := tt.dispatchSlash(in); res.handled {
 			t.Errorf("dispatchSlash(%q) handled=true, want false", in)
@@ -246,8 +225,6 @@ func TestKeyHandlerGoalEmptyKeepsCommandInput(t *testing.T) {
 	}
 }
 
-// 一张表两种用途的核心不变量：浮层里能选到的每一条，dispatchSlash 都必须认，
-// 且都挂着可执行的 run。将来若有人把清单与分发拆回两处维护，这条会先失败。
 func TestSlashRegistryCoversDispatch(t *testing.T) {
 	tt, _ := newSlashTestTUI()
 	seen := map[string]bool{}

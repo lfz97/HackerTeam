@@ -16,21 +16,13 @@ const (
 	flightMaxFinished = 2
 )
 
-// injectFlightStatus 把本会话在途/刚结束的 task run 追加到状态栏。
-//
-// 只做展示，不记账：没有"已读/未读"标记。完成就显示完成，模型自己判断要不要
-// 去取结果；某条什么时候从视野里消失只由条数决定。整条链路没有需要跨调用维护
-// 的状态，也就没有"读了一半算不算读过"这类坑。
-//
-// 只显示 task run，不显示 localexec 作业：命令是 Operator 自己起的，id 就在
-// command_run 的返回值里，command_status 不带 id 时还能列全部——那是纯 pull，
-// 不需要引擎替它记。需要提醒的是"你派出去、然后可能忘了的 Worker"。
+// injectFlightStatus 将当前会话在途及最近结束的 task run 摘要追加到状态栏。
 func (e *Engine) injectFlightStatus(ctx context.Context, status *string) {
 	if (*e).taskService == nil {
 		return
 	}
 
-	// 按当前会话过滤：/new 之后旧 run 不该继续占状态栏。
+	// 仅统计当前会话所属的 task run，避免 /new 后残留旧任务
 	filter := taskrunruntime.ListFilter{}
 	if inv, ok := agent.InvocationFromContext(ctx); ok && inv != nil && inv.Session != nil {
 		filter.OwnerUserID = inv.Session.UserID
@@ -41,7 +33,7 @@ func (e *Engine) injectFlightStatus(ctx context.Context, status *string) {
 		return
 	}
 
-	// List 从 map 出来，顺序不稳定；排序保证同一批 run 每次渲染一致（也便于读）。
+	// TaskService.List 来自 map 遍历，排序以保证状态栏渲染稳定
 	sort.Slice(runs, func(i, j int) bool { return runs[i].CreatedAt.Before(runs[j].CreatedAt) })
 
 	now := time.Now()
@@ -64,7 +56,7 @@ func (e *Engine) injectFlightStatus(ctx context.Context, status *string) {
 		parts = append(parts, fmt.Sprintf("running=%d (%s)", len(running), strings.Join(flightHead(running, flightMaxRunning), " | ")))
 	}
 	if len(finished) > 0 {
-		// finished 按时间正序收集，取最近几条要从未尾倒着拿。
+		// finished 为正序切片，倒序截取最近结束的任务
 		recent := make([]string, 0, flightMaxFinished)
 		for i := len(finished) - 1; i >= 0 && len(recent) < flightMaxFinished; i-- {
 			recent = append(recent, finished[i])
@@ -88,7 +80,7 @@ func flightHead(items []string, max int) []string {
 	return items[:max]
 }
 
-// flightElapsed 优先用 StartedAt，排队阶段回落到 CreatedAt。
+// flightElapsed 计算任务耗时，排队阶段回落到 CreatedAt。
 func flightElapsed(now time.Time, startedAt *time.Time, createdAt time.Time) string {
 	t := createdAt
 	if startedAt != nil && !startedAt.IsZero() {

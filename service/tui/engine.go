@@ -1,42 +1,32 @@
 package tui
 
-// ── 引擎交互层 ───────────────────────────────────────────
-//
-// 本包对引擎的全部访问都集中在这里——grep "t.engine" 只应命中本文件。
-// 拉取类在 pull 链的 goroutine 上调用（引擎侧自带锁），提交/中断类在
-// 事件循环上调用——两者都不碰 model 字段。
-
 import (
 	"encoding/json"
 	"time"
 )
 
-// EngineView 是 TUI 对引擎的全部依赖（消费方定义的接口）。
-// 状态由 TUI 按帧拉取，输入/取消由 TUI 主动调用。
+// EngineView 定义 TUI 对后端引擎的状态查询与操作接口。
 type EngineView interface {
 	Version() uint64
-	Records() []string // 消息日志全量（每条一行 JSON，type 字段承载消息类型）
+	Records() []string
 	RunStateJSON() string
 	NoticeJSON() string
 	StartupInfo() ([]string, bool)
 	SubmitInput(line string) bool
 	Interrupt() bool
-	// ── 斜杠命令的能力接口（命令注册表与分发都在前端 slash.go）──
-	Shutdown()                        // /exit：释放 runner/MCP/localexec，前端随后自行退出
-	NewConversation() bool            // /new：running 时拒绝（false）
-	ClearRecords() bool               // /clear：running 时拒绝（false）
-	ListResumeItems() string          // /resume 候选 JSON（"[]"=无可恢复，引擎已附提示）
-	CheckoutSession(id string) error  // 提交弹框选择；失败弹框保持可重选
-	StartGoal(objective string) error // /goal：写入当前 session 的 active goal；running 时拒绝
-	// ── 首次启动配置页 ──
-	FirstStartupJSON() string                             // 启动状态拉取（booting/config/ready，见 engine.BootXxx）
-	ApplyFirstStartupConfig(vals map[string]string) error // 提交模型配置；失败页面保持可重填
+	Shutdown()                        // 释放 runner/MCP/localexec 资源
+	NewConversation() bool            // running 时拒绝并返回 false
+	ClearRecords() bool               // running 时拒绝并返回 false
+	ListResumeItems() string          // 返回 /resume 候选 JSON
+	CheckoutSession(id string) error  // 切换会话，失败时保留弹框可重选
+	StartGoal(objective string) error // 启动目标，running 时拒绝
+	FirstStartupJSON() string         // 返回 booting/config/ready 状态 JSON
+	ApplyFirstStartupConfig(vals map[string]string) error
 }
 
-// noticeTTL 临时通知的停留时长，从引擎写入槽位的 setAt 起算。
 const noticeTTL = 4 * time.Second
 
-// fetchRunState 拉取并解析运行状态快照；解析失败返回 false（下一轮重拉）。
+// fetchRunState 拉取并解析运行状态快照，解析失败返回 false。
 func (t *TUI) fetchRunState() (wireRunState, bool) {
 	var rs wireRunState
 	if err := json.Unmarshal([]byte(t.engine.RunStateJSON()), &rs); err != nil {
@@ -45,19 +35,15 @@ func (t *TUI) fetchRunState() (wireRunState, bool) {
 	return rs, true
 }
 
-// fetchStartupInfo 拉取启动横幅信息行；false=引擎尚未就绪，横幅只在数据齐后出现一次。
 func (t *TUI) fetchStartupInfo() ([]string, bool) {
 	return t.engine.StartupInfo()
 }
 
-// fetchVersion 拉取消息日志版本号（任何记录追加都会 +1）。
 func (t *TUI) fetchVersion() uint64 { return t.engine.Version() }
 
-// fetchRecords 拉取全部消息日志记录（每条一行 JSON，按写入顺序）。
 func (t *TUI) fetchRecords() []string { return t.engine.Records() }
 
-// fetchNotice 组装底部通知文本：槽位在 TTL 内则显示通知，否则回落常驻 hint
-// （运行态多一条 esc 提示）。w 用于按终端宽度裁剪 hint，避免底部栏折行。
+// fetchNotice 在 TTL 内渲染临时通知，否则回落为按宽度裁剪的常驻提示。
 func (t *TUI) fetchNotice(running bool, w int) string {
 	var wn wireNotice
 	if err := json.Unmarshal([]byte(t.engine.NoticeJSON()), &wn); err == nil {
@@ -69,14 +55,11 @@ func (t *TUI) fetchNotice(running bool, w int) string {
 	return composeHint(running, w)
 }
 
-// submitInput 提交一行用户输入；false=引擎忙，调用方应保留输入框内容——
-// 用户输入永不丢失。
 func (t *TUI) submitInput(line string) bool { return t.engine.SubmitInput(line) }
 
-// interrupt 提交一次中断信号（运行期 Esc）；非运行期无接收方，返回 false 可忽略。
 func (t *TUI) interrupt() bool { return t.engine.Interrupt() }
 
-// openResume /resume：同步拉候选开弹框；空列表不开（引擎侧已附 notice）。
+// openResume 拉取可恢复会话列表并打开弹框（空列表不打开）。
 func (t *TUI) openResume() {
 	var items []wireResumeItem
 	if json.Unmarshal([]byte(t.engine.ListResumeItems()), &items) != nil {
@@ -89,25 +72,22 @@ func (t *TUI) openResume() {
 	t.resume.visible = true
 }
 
-// checkoutSession 提交弹框选择；错误引擎侧已自行记录，true=成功（据此关框），
-// false=失败（弹框保持可重选）。
+// checkoutSession 切换目标会话，成功时重置折叠展开状态。
 func (t *TUI) checkoutSession(id string) bool {
 	if t.engine.CheckoutSession(id) == nil {
-		t.resetExpand() // 换会话：展开状态随历史一起作废，并强制立即重组
+		t.resetExpand()
 		return true
 	}
 	return false
 }
 
-// ── 首次启动配置页 ────────────────────────────────────────
-
-// wireFirstStartup FirstStartupJSON 的形状。
+// wireFirstStartup 描述首次启动状态及预填字段的 JSON 结构。
 type wireFirstStartup struct {
-	State  string            `json:"state"`            // booting | config | ready
-	Fields map[string]string `json:"fields,omitempty"` // config 态的预填值
+	State  string            `json:"state"` // booting | config | ready
+	Fields map[string]string `json:"fields,omitempty"`
 }
 
-// fetchFirstStartup 拉取并解析启动状态；解析失败返回 false（下一帧重拉）。
+// fetchFirstStartup 拉取并解析首次启动状态，解析失败返回 false。
 func (t *TUI) fetchFirstStartup() (wireFirstStartup, bool) {
 	var fs wireFirstStartup
 	if err := json.Unmarshal([]byte(t.engine.FirstStartupJSON()), &fs); err != nil {
@@ -116,7 +96,6 @@ func (t *TUI) fetchFirstStartup() (wireFirstStartup, bool) {
 	return fs, true
 }
 
-// submitFirstStartupConfig 提交配置页；错误由调用方显示在页内（可重填）。
 func (t *TUI) submitFirstStartupConfig(vals map[string]string) error {
 	return t.engine.ApplyFirstStartupConfig(vals)
 }

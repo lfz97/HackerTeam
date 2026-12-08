@@ -1,8 +1,5 @@
 package engine
 
-// diffMCPtoolsets 的行为验证：同名复用（不 Close、指针原样）、新名字启用新实例、
-// 消失/禁用/改名的旧实例关闭。fakeToolset 精确观测实例生命周期——真 ToolSet 惰性建连，观测不到。
-
 import (
 	"context"
 	"os"
@@ -15,7 +12,6 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
-// fakeToolset 记录自己是否被 Close，用于断言“没变的实例绝不被关”。
 type fakeToolset struct {
 	name   string
 	closed bool
@@ -57,7 +53,6 @@ func engineWith(running []tool.ToolSet) *Engine {
 	return &Engine{mcpToolsets: running}
 }
 
-// 初始加载：空状态 → 清单原样启用。
 func TestDiffInitialLoad(t *testing.T) {
 	e := engineWith(nil)
 	latest := fakes("a", "b")
@@ -71,14 +66,13 @@ func TestDiffInitialLoad(t *testing.T) {
 	}
 }
 
-// 核心契约：同名实例一个都不关、指针原样复用（新造的被丢弃）。
 func TestDiffSameNameReusesRunningInstances(t *testing.T) {
 	running := fakes("a", "b")
 	e := engineWith(running)
 	fa := running[0].(*fakeToolset)
 	fb := running[1].(*fakeToolset)
 
-	e.diffMCPtoolsets(fakes("a", "b")) //配置没变：新造的同名实例应被丢弃
+	e.diffMCPtoolsets(fakes("a", "b"))
 
 	if fa.closed || fb.closed {
 		t.Fatalf("同名实例不应被 Close: a.closed=%v b.closed=%v", fa.closed, fb.closed)
@@ -88,15 +82,13 @@ func TestDiffSameNameReusesRunningInstances(t *testing.T) {
 	}
 }
 
-// 改名 = 旧实例关闭、新名字用新实例，其余复用。
-// 不断言清单顺序：实现允许把新条目排前/排后（功能无关），按名字检索断言契约。
 func TestDiffRename(t *testing.T) {
 	running := fakes("a", "b")
 	e := engineWith(running)
 	fa := running[0].(*fakeToolset)
 	fb := running[1].(*fakeToolset)
 
-	latest := fakes("b", "c") //a 改名为 c
+	latest := fakes("b", "c")
 	e.diffMCPtoolsets(latest)
 
 	if !fa.closed {
@@ -120,14 +112,13 @@ func TestDiffRename(t *testing.T) {
 	}
 }
 
-// 消失与禁用同义（禁用条目不会出现在 latest 里）：都走 Close 分支。
 func TestDiffRemovalAndDisable(t *testing.T) {
 	running := fakes("a", "b")
 	e := engineWith(running)
 	fa := running[0].(*fakeToolset)
 	fb := running[1].(*fakeToolset)
 
-	e.diffMCPtoolsets(nil) //清单清空（a 被删除、b 被禁用都会走到这）
+	e.diffMCPtoolsets(nil)
 
 	if !fa.closed || !fb.closed {
 		t.Fatalf("消失的实例都应被关闭: a.closed=%v b.closed=%v", fa.closed, fb.closed)
@@ -137,14 +128,12 @@ func TestDiffRemovalAndDisable(t *testing.T) {
 	}
 }
 
-// 语义边界的显式记录：同 name 不重启（diff 不看配置内容），
-// 配置变更需改名或先禁用再启用才生效。
+// TestDiffSameNameMeansReuseOnly 记录行为边界：按名称匹配复用，修改同 name 配置需改名或禁用重开。
 func TestDiffSameNameMeansReuseOnly(t *testing.T) {
 	running := fakes("a")
 	e := engineWith(running)
 	fa := running[0].(*fakeToolset)
 
-	//配置里 a 的 endpoint 已改，但 loadMCPFromConfig 造出来的还是叫 a
 	e.diffMCPtoolsets(fakes("a"))
 
 	if fa.closed || e.mcpToolsets[0] != tool.ToolSet(fa) {
@@ -152,15 +141,13 @@ func TestDiffSameNameMeansReuseOnly(t *testing.T) {
 	}
 }
 
-// loadMCPFromConfig：只构建 enabled 条目、name 透传、未命名给默认名。
-// 新造实例是惰性的，这里不会真正建连。
 func TestLoadMCPFromConfig(t *testing.T) {
 	e := &Engine{}
 	e.config.replace(&config.Config{
 		HttpMcp: []config.HttpMCP{
 			{Name: "http1", Enabled: true, Type: config.Streamable_HTTP, Endpoint: "http://x"},
 			{Name: "off", Enabled: false, Type: config.Streamable_HTTP, Endpoint: "http://z"},
-			{Enabled: true, Type: config.Streamable_HTTP, Endpoint: "http://y"}, //未命名
+			{Enabled: true, Type: config.Streamable_HTTP, Endpoint: "http://y"},
 		},
 		StdinMcp: []config.StdinMCP{
 			{Name: "stdio1", Enabled: true, Command: "npx", Args: []string{"-y", "mcp"}},
@@ -174,8 +161,6 @@ func TestLoadMCPFromConfig(t *testing.T) {
 	}
 }
 
-// 启动装配（flush）即需加载惰性 MCP 实例，否则启动横幅的 mcp 计数恒为 0
-// （refreshMCPFromConfig 此前仅在首轮运行时的 reload 调用）。
 func TestFlushPopulatesMCPCountForStartupBanner(t *testing.T) {
 	root := t.TempDir()
 	cfgDir := filepath.Join(root, ".HackerTeam")
@@ -236,7 +221,6 @@ stdin_mcp:
 		t.Fatalf("startupInfoLines 应包含正确的 mcp 计数 'mcp 2'，实际:\n%s", lines)
 	}
 
-	// 再次 flush 应能安全关闭并重建 mcpToolsets。
 	if err := e.flush(); err != nil {
 		t.Fatalf("second flush failed: %v", err)
 	}

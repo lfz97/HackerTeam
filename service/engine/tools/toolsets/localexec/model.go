@@ -47,7 +47,7 @@ type Job struct {
 	ID string
 
 	cmd       *exec.Cmd
-	pid       int // 进程PID
+	pid       int
 	stdin     io.WriteCloser
 	stdoutBuf bytes.Buffer
 	stderrBuf bytes.Buffer

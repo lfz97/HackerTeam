@@ -1,10 +1,5 @@
 package engine
 
-// /resume 会话恢复：列出当前 cwd 会话库里的候选、切换并重放。
-// 命令语义与注册表在前端（service/tui/commands.go），后端只暴露 ListResumeItems /
-// CheckoutSession 两个能力接口；running 检查兜底并发切换（SessionId 读写无锁）。
-// 切换本体只是改 SessionId，框架按新 id 自动恢复上下文；重放事件到 records 纯粹给前端画历史。
-
 import (
 	"context"
 	"encoding/json"
@@ -18,7 +13,7 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/session"
 )
 
-// ListResumeItems /resume 的数据接口：候选列表 JSON（"[]"=无可恢复或读取失败，已附 notice/error）。
+// ListResumeItems 返回当前工作目录下可恢复会话列表的 JSON。
 func (e *Engine) ListResumeItems() string {
 	items, err := e.listResumeItems()
 	if err != nil {
@@ -36,9 +31,7 @@ func (e *Engine) ListResumeItems() string {
 	return string(b)
 }
 
-// CheckoutSession 提交弹框选择（前端 enter 选中后调用）。
-// running 时拒绝切换：SessionId 读写无锁，并发切换是 data race（对未来输入入口的兜底）；
-// 拒绝/失败时弹框保持，用户可重选。
+// CheckoutSession 切换到指定会话，运行中拒绝切换。
 func (e *Engine) CheckoutSession(id string) error {
 	if e.isRunning() {
 		(*e).setNotice(NoticeWarning, "agent is running, try /resume later")
@@ -46,14 +39,13 @@ func (e *Engine) CheckoutSession(id string) error {
 	}
 	if err := e.switchSession(id); err != nil {
 		(*e).appendTyped(RecError, "failed to restore session: "+err.Error())
-		return err // 弹框保持，用户可重选
+		return err
 	}
 	(*e).setNotice(NoticeSuccess, "resumed session "+shortID(id))
 	return nil
 }
 
-// listResumeItems 拉全量会话（带事件：主题需要首条用户输入），
-// 按最近更新降序，当前会话打标。
+// listResumeItems 查询当前用户全部会话并按更新时间倒序排列。
 func (e *Engine) listResumeItems() ([]ResumeItem, error) {
 	sessions, err := (*e).SessionService_p.ListSessions(
 		context.Background(),
@@ -79,7 +71,7 @@ func (e *Engine) listResumeItems() ([]ResumeItem, error) {
 			updatedAt: s.UpdatedAt,
 		})
 	}
-	// 按真实时间排序而非格式化文本：跨年时 "01-02 15:04" 的字典序会乱。
+	// 按原始 UpdatedAt 排序，避免跨年时 MM-DD 字符串字典序错乱
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].updatedAt.After(entries[j].updatedAt)
 	})
@@ -90,8 +82,7 @@ func (e *Engine) listResumeItems() ([]ResumeItem, error) {
 	return items, nil
 }
 
-// firstUserText 会话内首条用户输入作主题；压平换行、按 rune 截断。
-// 流式场景 user 事件内容在 Message，兜底 Delta。
+// firstUserText 提取会话首条非空用户文本作为恢复列表标题。
 func firstUserText(s *session.Session) string {
 	for i := range s.Events {
 		ev := &s.Events[i]
@@ -117,10 +108,7 @@ func firstUserText(s *session.Session) string {
 	return "(no text message)"
 }
 
-// switchSession 切到目标会话并重放事件到 records（给前端画历史）。
-// RequestId 随 SessionId 一起换新：RequestId 是请求级追踪标签（SubmitInput
-// 每次提交都会重铸，见 setCurRequestID），切会话时先换一个种子，避免首个
-// 请求前的空窗沿用上一条会话的追踪号。框架只把它当标签，无去重/幂等语义。
+// switchSession 切换当前 SessionId 并重放历史事件到消息日志。
 func (e *Engine) switchSession(id string) error {
 	sess, err := (*e).SessionService_p.GetSession(
 		context.Background(),
@@ -141,9 +129,7 @@ func (e *Engine) switchSession(id string) error {
 	return nil
 }
 
-// replayEvent 把一条持久化事件转成 records 行，形状与 emitChoice 的定稿
-// 路径对齐（user 文本走 RecUser，其余走 wireMsg(RecMessage)）。工具调用/
-// 结果按原顺序重放，render.go 的 toolBuf 配对逻辑无需感知来源。
+// replayEvent 将持久化事件重放为前端消息日志记录。
 func (e *Engine) replayEvent(ev *event.Event) {
 	if ev.Response == nil {
 		return
@@ -154,21 +140,19 @@ func (e *Engine) replayEvent(ev *event.Event) {
 			if msg.Content == "" {
 				msg.Content = ch.Delta.Content
 			}
-			// 与 emitChoice 同一条判定：引擎插入的 user 消息不是用户说的话，
-			// 重放时同样不回显，否则重开一个含看图的会话会凭空多出一条用户消息。
+			// 与 emitChoice 共享隐藏规则，避免恢复会话时回显引擎注入的看图标记消息
 			if isHiddenUserRecord(msg) {
 				return
 			}
 			if strings.TrimSpace(msg.Content) != "" {
 				(*e).appendTyped(RecUser, msg.Content)
-				return // 用户事件只有一条文本，取到即止
+				return
 			}
 		}
 		return
 	}
 	for _, ch := range ev.Response.Choices {
 		m := ch.Message
-		// 与 emitChoice 的 message 过滤条件一致：空定稿不入日志
 		if strings.TrimSpace(m.Content) == "" && len(m.ToolCalls) == 0 && m.Role != "tool" {
 			continue
 		}

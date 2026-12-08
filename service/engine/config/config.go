@@ -15,10 +15,10 @@ type Model struct {
 	AnthropicAuthHeaderTransfer bool   `yaml:"anthropicAuthHeaderTransfer"`
 	Stream                      bool   `yaml:"stream"`
 	ContextWindow               int    `yaml:"contextwindow"`
-	MaxTokens                   int    `yaml:"maxtokens"` // 默认 25600
+	MaxTokens                   int    `yaml:"maxtokens"` // 0 时默认 25600
 	ShowReasoning               bool   `yaml:"show_reasoning"`
-	ReasoningEffort             string `yaml:"reasoning_effort"` // 思考强度档位（low/medium/high/max），留空不下发该参数
-	Vision                      bool   `yaml:"vision"`           // 仅多模态模型开启：为 true 时 Operator 注册 view 工具，可读取本地图片
+	ReasoningEffort             string `yaml:"reasoning_effort"` // 思考强度档位（low/medium/high/max），留空不下发
+	Vision                      bool   `yaml:"vision"`           // 为 true 时注册 view_image 工具
 	HttpTimeout                 int    `yaml:"httptimeout"`
 }
 
@@ -37,12 +37,12 @@ type User struct {
 type Config struct {
 	Model         Model         `yaml:"model"`
 	User          User          `yaml:"user"`
-	HttpMcp       []HttpMCP     `yaml:"http_mcp"`  // HTTP 传输 MCP server 列表
-	StdinMcp      []StdinMCP    `yaml:"stdin_mcp"` // stdio 传输 MCP server 列表
+	HttpMcp       []HttpMCP     `yaml:"http_mcp"`
+	StdinMcp      []StdinMCP    `yaml:"stdin_mcp"`
 	Observability Observability `yaml:"observability"`
 }
 
-// LoadConfig 读取并解析配置文件
+// LoadConfig 读取并解析 YAML 配置文件。
 func LoadConfig(path string) (*Config, error) {
 	YamlConfig := Config{}
 	yamlFile, err := os.ReadFile(path)

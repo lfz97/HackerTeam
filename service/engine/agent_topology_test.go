@@ -1,8 +1,5 @@
 package engine
 
-// Operator 与 Worker 的同源关系：两者必须挂同一套执行工具，Worker 只少掉
-// 记忆 / todo / 调度这类"状态与权限"，不能少掉干活的能力。
-
 import (
 	"context"
 	"regexp"
@@ -28,7 +25,7 @@ func newAgentTopologyEngine() *Engine {
 		execToolSet: localexec.LocalExec(),
 	}
 	e.config.replace(&config.Config{Model: m})
-	taskTools := taskrun.NewTools(nil) // 只验装配，不执行
+	taskTools := taskrun.NewTools(nil) // 仅验证装配，不执行
 	e.taskTools = &taskTools
 	return e
 }
@@ -65,7 +62,6 @@ func TestOperatorAndWorkerShareExecutionTools(t *testing.T) {
 	opTools := toolNameSet(operator.Tools())
 	wkTools := toolNameSet(worker.Tools())
 
-	// 干活的能力：两者都有
 	for _, name := range []string{
 		"command_run", "command_status", "command_output", "command_intervene", "command_kill",
 	} {
@@ -77,7 +73,6 @@ func TestOperatorAndWorkerShareExecutionTools(t *testing.T) {
 		}
 	}
 
-	// 状态与权限：只有 Operator 有
 	for _, name := range []string{"todo_write", "start_task_run", "list_task_runs", "get_task_run", "wait_task_run", "cancel_task_run"} {
 		if !opTools[name] {
 			t.Errorf("operator missing %q", name)
@@ -87,7 +82,6 @@ func TestOperatorAndWorkerShareExecutionTools(t *testing.T) {
 		}
 	}
 
-	// Worker 多出来的工具 = 0：它是 Operator 去掉状态与调度后的同一份能力
 	for name := range wkTools {
 		if !opTools[name] {
 			t.Errorf("worker has tool %q that operator does not", name)
@@ -117,7 +111,6 @@ func TestAgentPromptsResolveAllPlaceholders(t *testing.T) {
 func TestViewToolOnlyForOperatorWhenVisionEnabled(t *testing.T) {
 	e := newAgentTopologyEngine()
 
-	// 默认关闭：Operator 与 Worker 都看不到 view_image 工具。
 	operator, err := e.initOperator()
 	if err != nil {
 		t.Fatalf("initOperator: %v", err)
@@ -133,8 +126,6 @@ func TestViewToolOnlyForOperatorWhenVisionEnabled(t *testing.T) {
 		t.Fatal("worker must never see the view_image tool")
 	}
 
-	// 打开 vision：只有 Operator 注册 view_image，Worker 仍然没有——它没有可延续的
-	// 用户对话，图片消息对它没有归宿。
 	e.config.replace(&config.Config{Model: config.Model{
 		APIType:       "openai",
 		Model:         "test-model",
@@ -179,10 +170,7 @@ func TestAllBuiltinToolsFollowSnakeCase(t *testing.T) {
 	}
 }
 
-// view_image 必须是框架可执行的 CallableTool。HyperBot 曾用嵌入 tool.Tool 接口的包装层
-// 挂 ResultFormatter：接口嵌入不提升 Call 方法，工具在运行时被框架拒绝
-// （unsupported tool type），而声明与拓扑断言全部正常——只有真正经框架接口调一次
-// 才暴露。移植时保留此回归。
+// TestViewToolIsCallableThroughFramework 验证 view_image 实现 CallableTool，防止包装层遗漏 Call 方法导致运行时被框架拒绝。
 func TestViewToolIsCallableThroughFramework(t *testing.T) {
 	e := newAgentTopologyEngine()
 	e.config.replace(&config.Config{Model: config.Model{
@@ -210,9 +198,8 @@ func TestViewToolIsCallableThroughFramework(t *testing.T) {
 	if !ok {
 		t.Fatalf("view_image is %T, which is not tool.CallableTool", view)
 	}
-	// 错误必须来自工具自己的参数校验，而不是框架的类型拒绝。
-	if _, err := callable.Call(context.Background(), []byte(`{"Path":""}`)); err == nil ||
-		!strings.Contains(err.Error(), "`Path` cannot be empty") {
+	if _, err := callable.Call(context.Background(), []byte(`{"path":""}`)); err == nil ||
+		!strings.Contains(err.Error(), "`path` cannot be empty") {
 		t.Fatalf("Call must reach ViewImage's own validation, got err=%v", err)
 	}
 }

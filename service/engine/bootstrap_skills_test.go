@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// 首次启动：Skills 目录只安装 pentest-tools 占位模板；知识型 skill 由用户自行添加。
 func TestCheckSkillsFolderInstallsAllTemplates(t *testing.T) {
 	env := &BootEnv{ConfigFolderPath: t.TempDir()}
 	if err := env.checkSkillsFolder(); err != nil {
@@ -17,13 +16,11 @@ func TestCheckSkillsFolderInstallsAllTemplates(t *testing.T) {
 	if env.SkillsFolderPath != skillsDir {
 		t.Fatalf("SkillsFolderPath = %q, want %q", env.SkillsFolderPath, skillsDir)
 	}
-	// pentest-tools 只是可编辑的占位模板，不是 skill
 	if _, err := os.Stat(filepath.Join(skillsDir, "pentest-tools", "SKILL.md.template")); err != nil {
 		t.Errorf("pentest-tools placeholder missing: %v", err)
 	}
 }
 
-// 目录已存在时不做任何补写：用户删掉的技能不该在下次启动时复活。
 func TestCheckSkillsFolderExistingIsNoop(t *testing.T) {
 	dir := t.TempDir()
 	skillsDir := filepath.Join(dir, skillsFolder)

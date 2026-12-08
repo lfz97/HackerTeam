@@ -10,10 +10,7 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/session/summary"
 )
 
-// NewSQLiteSessionService 创建基于 SQLite 的会话服务（会话跨进程持久化），
-// 摘要参数与 inmemory 版一致，建表幂等（目录须已存在）。
-// DSN 参数与 memory/sqlite.go 一致，rationale 见彼处注释。
-// summarizer 由调用方注入，可指向随配置代际切换的动态摘要器。
+// NewSQLiteSessionService 创建带自动摘要与跨进程持久化的 SQLite 会话服务。
 func NewSQLiteSessionService(dbPath string, summarizer summary.SessionSummarizer) (*sqlitesession.Service, error) {
 	dsn := dbPath + "?_journal_mode=WAL&_busy_timeout=15000&_txlock=immediate"
 	db, err := sql.Open("sqlite3", dsn)

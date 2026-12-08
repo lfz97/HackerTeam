@@ -1,8 +1,5 @@
 package engine
 
-// bootstrap 环境检查器：只做检查与供给，返回错误和产物；不驻留、不碰 UI。
-// 运行时对象（Config/服务/工具）由 Engine 在 absorb 后装配（见 assemble.go）。
-
 import (
 	"HackerTeam/service/engine/config"
 	"embed"
@@ -28,7 +25,6 @@ var PromptFiles embed.FS
 //go:embed skillsTemplates/*
 var ToolSkills embed.FS
 
-// 定义配置文件夹中的各种配置文件名称
 const (
 	hackerTeamConfigFolder string = ".HackerTeam"
 	hackerTeamConfig       string = "HackerTeam.yaml"
@@ -39,55 +35,46 @@ const (
 	outputDir              string = "output"
 )
 
-// 技能目录名称。重构后 Operator 与 Worker 是同一份实现、同一套技能，
-// 不再按角色分目录——所有技能合并进 Skills 一个目录。
 const skillsFolder string = "Skills"
 
-// skillsTemplateDir 内置技能模板目录：与运行时 Skills/ 同构，整目录一次安装。
 const skillsTemplateDir = "skillsTemplates/Skills"
 
-// bootNotice 启动期间收集的非致命提示（absorb 时经 setNotice 上屏）。
+// bootNotice 记录启动检查期间的非致命提示。
 type bootNotice struct {
 	Kind string
 	Text string
 }
 
-// BootEnv 环境检查的产物：只含路径、日志句柄与非致命提示；
-// 运行时对象由 Engine 在 absorb 后装配（见 assemble.go）。
+// BootEnv 保存启动期环境检查产物（路径、日志句柄与提示）。
 type BootEnv struct {
-	CWD                  string //进程工作目录
-	ExeDir               string //可执行文件目录，资产锚点（config/log/output 跟随二进制）
+	CWD                  string
+	ExeDir               string // 可执行文件目录，作为 config/log/output 的资产锚点
 	ConfigFolderPath     string
 	HackerTeamConfigPath string
-	// SkillsFolderPath 合并后的唯一技能目录（Operator 与 Worker 共用）。
-	SkillsFolderPath string
+	SkillsFolderPath     string
 
 	LogFile       *os.File
-	ConfigCreated bool //首跑创建了默认配置文件：进入首次启动配置流程（TUI 配置页收集模型配置）
+	ConfigCreated bool // 首跑新建了默认配置，需进入首次配置流程
 
 	Notices []bootNotice
 }
 
-// Check 跑完整的启动检查：路径存在性、默认配置/技能目录落盘、日志重定向。
-// 不实例化任何运行时对象。任何一步失败都返回带步骤语义的
-// error，由调用方决定如何呈现（启动链路：Boot 直接上抛）。
+// Check 执行启动期路径检查、默认配置与技能目录初始化以及日志重定向。
 func Check() (*BootEnv, error) {
 	env := &BootEnv{}
 
-	// ① 可执行文件所在目录：一切资产的锚点
 	exePath, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get executable directory: %w", err)
 	}
 	env.ExeDir = filepath.Dir(exePath)
 
-	// Getwd 失败（如启动目录被删）时回退 ExeDir，保证 CWD 非空。
+	// Getwd 失败时回退至 ExeDir，保证 CWD 非空
 	env.CWD, err = os.Getwd()
 	if err != nil {
 		env.CWD = env.ExeDir
 	}
 
-	// ② 配置文件夹：不存在则创建默认的
 	env.ConfigFolderPath = filepath.Join(env.ExeDir, hackerTeamConfigFolder)
 	if _, err := os.Stat(env.ConfigFolderPath); err != nil {
 		if !os.IsNotExist(err) {
@@ -99,10 +86,9 @@ func Check() (*BootEnv, error) {
 		env.Notices = append(env.Notices, bootNotice{NoticeSuccess, "config folder not found, created default"})
 	}
 
-	// ③ 框架日志重定向到文件：Check 与 TUI 并发启动，越早静音 stderr，日志污染 TUI 的窗口越小
+	// 尽早重定向框架日志，避免与 TUI 并发启动时污染终端
 	env.redirectFrameworkLog()
 
-	// ④ 配置文件：不存在则写入默认模板，本次启动进入首次启动配置流程
 	env.HackerTeamConfigPath = filepath.Join(env.ConfigFolderPath, hackerTeamConfig)
 	if _, err := os.Stat(env.HackerTeamConfigPath); err != nil {
 		if !os.IsNotExist(err) {
@@ -120,8 +106,6 @@ func Check() (*BootEnv, error) {
 		env.ConfigCreated = true
 	}
 
-	// ⑤ 技能目录：合并后的单一 Skills 目录，不存在则从嵌入模板安装并迁移旧角色目录。
-	// 首启同样执行：不再有"改完配置重启"，技能目录必须本次就绪（reload 依赖它）。
 	if err := env.checkSkillsFolder(); err != nil {
 		return nil, err
 	}
@@ -129,8 +113,7 @@ func Check() (*BootEnv, error) {
 	return env, nil
 }
 
-// checkSkillsFolder 检查 Skills 目录：不存在则从嵌入模板整目录安装。
-// 目录一旦存在就不再补给——删掉的技能文件不该在下次启动时复活。
+// checkSkillsFolder 仅在 Skills 目录不存在时从嵌入模板初始化，已存在时不覆盖用户删除。
 func (env *BootEnv) checkSkillsFolder() error {
 	skillsDir := filepath.Join(env.ConfigFolderPath, skillsFolder)
 	env.SkillsFolderPath = skillsDir
@@ -142,7 +125,7 @@ func (env *BootEnv) checkSkillsFolder() error {
 	if err := copy.Copy(skillsTemplateDir, skillsDir, copy.Options{FS: ToolSkills}); err != nil {
 		return fmt.Errorf("failed to copy skill templates into %s folder: %w", skillsFolder, err)
 	}
-	// embedFS 源文件只读(0444)，复制后修正权限保证 skill 可编辑
+	// embedFS 文件默认只读，复制后修正权限以便用户编辑
 	if err := makeSkillsWritable(skillsDir); err != nil {
 		return fmt.Errorf("failed to fix %s folder permissions: %w", skillsFolder, err)
 	}
@@ -150,8 +133,7 @@ func (env *BootEnv) checkSkillsFolder() error {
 	return nil
 }
 
-// makeSkillsWritable 修正 embedFS 复制出的只读权限(0444/0555)，保证 skill 文件与目录可编辑。
-// otiai10/copy 对目录的 chmod 是异步 defer 执行的，复制返回后显式遍历修正更可靠。
+// makeSkillsWritable 递归恢复目录与文件可写权限（避免 otiai10/copy 异步 defer chmod 时序问题）。
 func makeSkillsWritable(root string) error {
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -164,9 +146,7 @@ func makeSkillsWritable(root string) error {
 	})
 }
 
-// redirectFrameworkLog 将框架/mcp/标准库的日志输出重定向到 HackerTeam.log。
-// 日志文件打不开（如 exe 放在 Program Files 等只读目录）时降级为 io.Discard 黑洞：
-// 重定向的第一目标是防止日志污染 TUI 终端，宁可丢弃日志也不回退到 stdout/stderr。
+// redirectFrameworkLog 将框架与标准库日志重定向到文件，不可写时降级为丢弃以免污染 TUI。
 func (env *BootEnv) redirectFrameworkLog() {
 	logPath := filepath.Join(env.ConfigFolderPath, hackerTeamLogFile)
 	sink := zapcore.AddSync(io.Discard)
@@ -174,8 +154,6 @@ func (env *BootEnv) redirectFrameworkLog() {
 		env.LogFile = logFile
 		sink = zapcore.AddSync(logFile)
 	} else {
-		// 日志去哪了必须告知：走 bootNotices，absorb 时经 setNotice 上屏
-		// （状态槽位 + 每帧拉取，TTL 内不惧与 TUI 启动的并发时序）
 		env.Notices = append(env.Notices, bootNotice{NoticeWarning, "log file not writable, framework logs discarded"})
 	}
 	encoderCfg := zapcore.EncoderConfig{
@@ -197,13 +175,10 @@ func (env *BootEnv) redirectFrameworkLog() {
 		zapcore.DebugLevel,
 	)
 	fileLogger := zap.New(core, zap.AddCaller(), zap.AddCallerSkip(1)).Sugar()
-	//定向trpc-agent-go的日志输出到文件
 	log.Default = fileLogger
 	log.ContextDefault = fileLogger
 
-	//定向trpc-mcp-go的日志输出到文件
 	mcp.SetDefaultLogger(fileLogger)
 
-	//重定向标准库 log 到文件（避免 gse 等第三方库的日志污染终端）
 	stdlog.SetOutput(sink)
 }

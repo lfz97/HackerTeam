@@ -1,40 +1,31 @@
 package functionTools
 
-// imagecompress.go view 工具的图片压缩：合法图片先压到预算内再交给模型。
-// 全屏截图动辄 3MB+，不压缩会撞 provider 的单图/请求体上限；压缩后统一走
-// 临时文件，回调读完即删，原文件不动。
-
 import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
 	"image"
-	_ "image/gif" // 注册 gif 解码（取首帧）
+	_ "image/gif" // 注册 GIF 解码（仅取首帧）
 	"image/jpeg"
 	"os"
 
 	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp" // 注册 webp 解码（标准库不支持）
+	_ "golang.org/x/image/webp" // 注册 WebP 解码
 )
 
 const (
-	// maxInputBytes 是原始文件硬上限：超过直接拒，防止解码撑爆内存。
+	// maxInputBytes 限制原始文件体积，防解码耗尽内存。
 	maxInputBytes = 32 << 20
-	// maxInputPixels 是像素数护栏：全量解码前先读头，超大图直接拒。
+	// maxInputPixels 限制解码前像素总量。
 	maxInputPixels = 40_000_000
-	// maxOutputBase64Bytes 是压缩输出的体积预算（base64 后）。取 2MB：
-	// 远低于各家单图上限，也压低逐轮重发与 session 落盘的体量。
+	// maxOutputBase64Bytes 为 base64 编码后的输出体积上限，兼顾 provider 单图限制与落盘体积。
 	maxOutputBase64Bytes = 2_000_000
-	// maxOutputDim 是压缩输出的长边上限（provider 都会再缩放，更大无收益）。
+	// maxOutputDim 为输出长边像素上限。
 	maxOutputDim = 2000
-	// jpegQuality 是重编码质量：截屏文字在此质量下仍可读，体积足够小。
-	jpegQuality = 80
+	jpegQuality  = 80
 )
 
-// compressImage 把一张已校验的图片压到预算内：长边先缩到 maxOutputDim，重编码
-// 为 JPEG；仍超预算就按 0.75 缩尺寸重试（每次都从原图缩放，避免累积损失）。
-// 已在预算内且尺寸不超的图原样返回（不重编码损失）。返回压缩字节、输出格式
-// 与变化说明。
+// compressImage 将图片按比例缩放并重编码为 JPEG 以满足尺寸与 base64 体积预算，未超限则原样返回。
 func compressImage(data []byte, srcFormat string) ([]byte, string, string, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
@@ -64,6 +55,7 @@ func compressImage(data []byte, srcFormat string) ([]byte, string, string, error
 		}
 	}
 	for {
+		// 每次迭代均从原始 img 缩放，避免连续缩放导致画质累积劣化
 		src := img
 		if w != origW || h != origH {
 			dst := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -91,7 +83,7 @@ func compressImage(data []byte, srcFormat string) ([]byte, string, string, error
 	}
 }
 
-// compressionNote 给模型说明压缩做了什么（尺寸/格式变化），无变化返回空串。
+// compressionNote 生成尺寸或格式变化说明，未变化时返回空串。
 func compressionNote(origW, origH, w, h int, srcFormat string, origBytes, outBytes int) string {
 	var note string
 	if w != origW || h != origH {
@@ -109,8 +101,7 @@ func compressionNote(origW, origH, w, h int, srcFormat string, origBytes, outByt
 	return note
 }
 
-// writeTempImage 把压缩结果写进临时文件，返回路径。回调读完即删；
-// 失败路径由调用方清理，进程崩溃遗留的文件落在系统临时目录。
+// writeTempImage 将压缩图片写入系统临时文件（由回调读取后删除）。
 func writeTempImage(data []byte, format string) (string, error) {
 	f, err := os.CreateTemp("", "hyperbot-view-*."+format)
 	if err != nil {

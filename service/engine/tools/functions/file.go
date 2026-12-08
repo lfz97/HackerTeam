@@ -105,32 +105,30 @@ func readFileBytes(req readFileRequest) (map[string]string, error) {
 		return nil, err
 	}
 	total := fi.Size()
-	// bytes 来自模型，设上限防止超大请求直接分配超大缓冲区；之后还会按序列化大小收缩。
+	// 限制单次缓冲区分配上限，防止模型传入超大 bytes 引发 OOM
 	window := req.Bytes
 	if window > modeltext.MaxInlineBytes {
 		window = modeltext.MaxInlineBytes
 	}
 	var content []byte
 	for {
-		// 错误必须检查：Offset 非法时指针会停在 0，静默读回文件开头；窗口收缩重读后也要重新 Seek。
+		// 必须检查 Seek 错误并在每次重读前重新定位，防止 Offset 非法时静默从文件头读取
 		if _, err := fd.Seek(int64(req.Offset), io.SeekStart); err != nil {
 			return nil, fmt.Errorf("failed to seek to offset %d: %w", req.Offset, err)
 		}
 		buf := make([]byte, window)
-		// Read 不保证填满缓冲区（short read 合法），文件被后台写入时会误判成 EOF；ReadFull 保证读满。EOF/ErrUnexpectedEOF 属正常。
+		// 用 ReadFull 避免 short read 误判为 EOF
 		n, err := io.ReadFull(fd, buf)
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 			return nil, err
 		}
-		// 按实际读取长度截取并对齐 rune 边界，去掉被窗口劈开的半个多字节字符；
-		// 被去掉的半个字符下次从 nextOffset 读取时会重新取回，不丢数据。
+		// 对齐 UTF-8 rune 边界，截断的半个字符留待下次 nextOffset 续读
 		content = modeltext.TrimPartialRune(buf[:n])
-		// 整个窗口都是二进制时不能再 trim：trim 到空会卡在同一 offset 无限重读，原样返回，进度优先。
+		// 全二进制窗口不置空，防止 nextOffset 停滞死循环
 		if len(content) == 0 && n > 0 {
 			content = buf[:n]
 		}
-		// 一页的体量按 JSON 序列化后的大小设防（非法字符序列化后会成倍膨胀，见 modeltext）：
-		// 超限就窗口减半重读，nextOffset 分页语义不变；减到 1 字节时必不超限，循环必终止。
+		// 按 JSON 序列化体积设防，超限则窗口减半重读直至符合预算
 		if window == 1 || modeltext.Size(string(content)) <= modeltext.MaxInlineBytes {
 			break
 		}
@@ -139,7 +137,7 @@ func readFileBytes(req readFileRequest) (map[string]string, error) {
 	next := req.Offset + len(content)
 	return map[string]string{
 		"length":     strconv.Itoa(len(content)),
-		"nextOffset": strconv.Itoa(next), //分页续读时直接把这个值传给 offset，无需自己计算
+		"nextOffset": strconv.Itoa(next),
 		"totalSize":  strconv.Itoa(int(total)),
 		"eof":        strconv.FormatBool(int64(next) >= total),
 		"content":    string(content),
@@ -171,7 +169,7 @@ func readFileLines(req readFileRequest) (map[string]string, error) {
 			withinLimit := req.Limit == 0 || len(collected) < req.Limit
 			if totalLines >= startLine && withinLimit && !budgetTruncated {
 				clean := strings.TrimRight(string(line), "\r\n")
-				// 快速预估：行号前缀最多 ~10 字节，避免对超长大文件无谓收集过多行。
+				// 预估含行号前缀的体积，避免大文件扫描过多冗余行
 				if len(collected) > 0 && rawBudget+len(clean)+12 > modeltext.MaxInlineBytes {
 					budgetTruncated = true
 				} else {
@@ -218,7 +216,7 @@ func readFileLines(req readFileRequest) (map[string]string, error) {
 		return sb.String()
 	}
 
-	// 留出外层 map 键名和元字段余量，确保整体序列化严格在 64KB 预算内。
+	// 预留外层 JSON 键名与元字段开销，保证整体不超 64KB 预算
 	const overheadReserve = 512
 	limitBudget := modeltext.MaxInlineBytes - overheadReserve
 	singleLineTruncated := false
@@ -233,7 +231,7 @@ func readFileLines(req readFileRequest) (map[string]string, error) {
 			budgetTruncated = true
 			continue
 		}
-		// 单行自身超预算：按 rune 边界收缩到预算内
+		// 单行超预算时按 rune 边界截断
 		singleLineTruncated = true
 		budgetTruncated = true
 		prefix := fmt.Sprintf("%d | ", startLine)
@@ -281,7 +279,7 @@ func readFileLines(req readFileRequest) (map[string]string, error) {
 	return res, nil
 }
 
-// EditFile：编辑指定文件中的内容，支持替换指定的旧内容为新内容。默认仅允许唯一匹配时替换（多处匹配会报错），设置replace_all为true则全量替换。
+// EditFile 替换文件中的指定内容，默认仅允许唯一匹配（replace_all 为 true 时全量替换）。
 func EditFile(ctx context.Context, req struct {
 	Path       string `json:"path" jsonschema:"description=要编辑的文件路径。"`
 	Old        string `json:"old" jsonschema:"description=要替换的旧内容。"`
@@ -318,13 +316,13 @@ func EditFile(ctx context.Context, req struct {
 		return nil, errors.New("multiple matches found for `old`, but `replace_all` is false")
 	}
 
+	// !ReplaceAll 时已校验唯一匹配，此处直接调用 ReplaceAll 等价
 	newContent := strings.ReplaceAll(oldContent, req.Old, req.New)
 	err = os.WriteFile(req.Path, []byte(newContent), 0644)
 	if err != nil {
 		return nil, err
 	}
 
-	// 生成 unified diff，方便 LLM 验证编辑结果
 	diff := difflib.UnifiedDiff{
 		A:        difflib.SplitLines(oldContent),
 		B:        difflib.SplitLines(newContent),
@@ -354,7 +352,7 @@ type matchInfo struct {
 	MatchContent string `json:"match_content"`
 }
 
-// grepRequest 是 grep 工具的请求；正则约束（RE2 语法等）见工具的 WithDescription。
+// grepRequest 为 grep 工具入参，正则采用 Go RE2 语法（约束见工具描述）。
 type grepRequest struct {
 	Path  string `json:"path" jsonschema:"description=要搜索的文件路径。"`
 	Regex string `json:"regex" jsonschema:"description=要搜索的正则表达式。"`
@@ -369,8 +367,7 @@ type grepWindow struct {
 	truncRight bool
 }
 
-// expandMatchWindow 从匹配区间 [startOff, endOff) 向前后有界寻找 '\n' 扩展为完整行；
-// 若 '\n' 超出 maxGrepSideRunes/maxGrepSideBytes 则在 rune 边界截断并标记。
+// expandMatchWindow 将匹配区间向前后扩展至行边界，超长行按 rune 边界有界截断。
 func expandMatchWindow(content []byte, startOff, endOff int) grepWindow {
 	endAnchor := endOff
 	if endOff > startOff && content[endOff-1] == '\n' {
@@ -453,7 +450,7 @@ func Grep(ctx context.Context, req grepRequest) (map[string]string, error) {
 	if req.Regex == "" {
 		return nil, errors.New("`regex` cannot be empty")
 	}
-	re_p, err := regexp.Compile(req.Regex) //不用MustCompile：失败时Panic，Compile返回error
+	re_p, err := regexp.Compile(req.Regex) // 不用 MustCompile，避免非法正则触发 panic
 	if err != nil {
 		return nil, errors.New("invalid regex pattern")
 	}
@@ -488,7 +485,7 @@ func Grep(ctx context.Context, req grepRequest) (map[string]string, error) {
 		windows = append(windows, w)
 	}
 
-	// 匹配列表按 inline 预算设防：防止宽松正则把整个文件（序列化后放大数倍）塞进模型上下文，超限即截断并告知总数。
+	// 按内联预算限制返回条数，防止宽松正则把整文件塞入上下文
 	const overheadReserve = 512
 	m := map[string]string{}
 	index := 0
@@ -512,7 +509,7 @@ func Grep(ctx context.Context, req grepRequest) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		// 条目开销按最终序列化形式度量（值 + `"N":` 键 + 逗号），预算按完整开销累计，保证结果不超限。
+		// 按条目最终 JSON 序列化开销（键、冒号、逗号与值）累计预算
 		cost := modeltext.Size(strconv.Itoa(index)) + 2 + modeltext.Size(string(infoBytes))
 		if total+cost > modeltext.MaxInlineBytes-overheadReserve {
 			truncated = true
@@ -604,7 +601,6 @@ func DiffFiles(ctx context.Context, req struct {
 	}, nil
 }
 
-// 获取文件操作工具集合（write_file/read_file/edit_file/grep/delete_file/file_stat/diff_files）。
 const (
 	writeFileToolName  string = "write_file"
 	readFileToolName   string = "read_file"
@@ -615,6 +611,7 @@ const (
 	diffFilesToolName  string = "diff_files"
 )
 
+// GetFileOperationsTools 返回文件操作工具集合。
 func GetFileOperationsTools() []tool.Tool {
 	writeFileTool := function.NewFunctionTool(
 		WriteFile,

@@ -1,8 +1,5 @@
 package localexec
 
-// 框架把工具结果 JSON 序列化后发给模型，序列化对非法 UTF-8/控制字符有最高
-// 6 倍放大，所以 deliver 的内联判定必须基于序列化后的大小。
-
 import (
 	"context"
 	"encoding/json"
@@ -16,7 +13,6 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
-// inlineJSONSize 返回 deliver 结果经 JSON 序列化后的大小，即模型实际收到的字节数。
 func inlineJSONSize(t *testing.T, res map[string]string) int {
 	t.Helper()
 	b, err := json.Marshal(res)
@@ -26,10 +22,8 @@ func inlineJSONSize(t *testing.T, res map[string]string) int {
 	return len(b)
 }
 
-// 原始字节数未超限、但序列化后超限的输出必须落盘而不是内联。
 func TestDeliverEscapedOverflowSpills(t *testing.T) {
-	// 11KB 的 0xB4（非法 UTF-8 字节）：原始 11KB 远未超限，序列化后 6 倍放大
-	// 超过 64KB。取 8KB 做对照，序列化后 ~48KB，应正常内联。
+	// 0xB4 经 JSON 转义膨胀 6 倍：8KB(~48KB) 内联，11KB(>64KB) 落盘
 	for _, tc := range []struct {
 		kb    int
 		spill bool
@@ -56,7 +50,6 @@ func TestDeliverEscapedOverflowSpills(t *testing.T) {
 	}
 }
 
-// 二进制输出里大量的 0x00 同样按序列化后大小判定：原始 32KB，序列化 6 倍后落盘。
 func TestDeliverControlCharsSpill(t *testing.T) {
 	data := make([]byte, 32<<10)
 	res := map[string]string{}
@@ -66,13 +59,11 @@ func TestDeliverControlCharsSpill(t *testing.T) {
 	if res["outputFile"] == "" {
 		t.Fatalf("expected spill, got inline result of %d bytes (json)", inlineJSONSize(t, res))
 	}
-	// 落盘文件保留原始字节，totalBytes 报原始大小。
 	if res["totalBytes"] != strconv.Itoa(len(data)) {
 		t.Fatalf("totalBytes = %q, want %d", res["totalBytes"], len(data))
 	}
 }
 
-// 合法 UTF-8 且序列化后不超限的输出应原样内联，内容不做任何转换。
 func TestDeliverValidUTF8Inlines(t *testing.T) {
 	data := []byte(strings.Repeat("hello\n", 100))
 	res := map[string]string{}
@@ -85,7 +76,7 @@ func TestDeliverValidUTF8Inlines(t *testing.T) {
 	if res["output"] != string(data) {
 		t.Fatal("output should be the original text")
 	}
-	// 少量非法字节同样原样内联，交给框架序列化时替换成 \ufffd。
+	// 少量非法字节未超预算时也原样保留
 	bad := []byte("ok \xB4\xD6 tail")
 	res2 := map[string]string{}
 	if err := deliver(res2, bad, "test-bad"); err != nil {
@@ -96,7 +87,6 @@ func TestDeliverValidUTF8Inlines(t *testing.T) {
 	}
 }
 
-// 巨大的输出（远超原始上限）同样落盘。
 func TestDeliverOverRawLimitSpills(t *testing.T) {
 	big := make([]byte, inlineMaxBytes+1)
 	res := map[string]string{}

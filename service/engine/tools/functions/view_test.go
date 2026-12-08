@@ -1,8 +1,5 @@
 package functionTools
 
-// view 工具的单元测试：按内容识别格式、压缩到预算内、原始体积硬上限、
-// 校验失败直接报错。夹具用真实编码的图片——view 只认文件头，假字节会被拒。
-
 import (
 	"bytes"
 	"context"
@@ -20,8 +17,7 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
-// makePNG 生成一张真实 PNG：noise=true 用随机像素（压不动，逼出重编码路径），
-// 否则用渐变（压缩率高）。
+// makePNG 生成测试 PNG（noise=true 构造不可压缩随机像素以触发重编码）。
 func makePNG(t *testing.T, w, h int, noise bool) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -82,7 +78,6 @@ func TestViewSmallImagePassesThroughUnchanged(t *testing.T) {
 	if got := outputBytes(t, res); !bytes.Equal(got, data) {
 		t.Fatal("compressed output must equal the original when no compression is needed")
 	}
-	// 临时文件是副本，不是原文件——回调删它不会伤到用户文件。
 	if res[viewFileKey] == path {
 		t.Fatal("File must be a temp copy, not the original path")
 	}
@@ -109,7 +104,7 @@ func TestViewDownscalesLargeDimensions(t *testing.T) {
 }
 
 func TestViewReencodesWhenOverByteBudget(t *testing.T) {
-	// 1200x1200 随机像素：尺寸不超但 PNG 压不动（约 5.7MB），必须重编码才进预算。
+	// 1200x1200 随机像素尺寸未超限但 PNG 体积超预算，需触发重编码
 	path := writeBytes(t, filepath.Join(t.TempDir(), "noise.png"), makePNG(t, 1200, 1200, true))
 
 	res := callView(t, path)
@@ -123,7 +118,6 @@ func TestViewReencodesWhenOverByteBudget(t *testing.T) {
 	if !strings.Contains(res[viewNoteKey], "re-encoded png -> jpeg") {
 		t.Fatalf("Note must report the re-encode, got %q", res[viewNoteKey])
 	}
-	// 输出仍是可解码的图片。
 	if _, _, err := image.Decode(bytes.NewReader(out)); err != nil {
 		t.Fatalf("output is not a decodable image: %v", err)
 	}
@@ -131,7 +125,6 @@ func TestViewReencodesWhenOverByteBudget(t *testing.T) {
 
 func TestViewIdentifiesImageByContentNotExtension(t *testing.T) {
 	dir := t.TempDir()
-	// 后缀与内容不符：.jpg 里是 PNG 字节，按内容识别并正常压缩。
 	mislabeled := writeBytes(t, filepath.Join(dir, "b.jpg"), makePNG(t, 32, 32, false))
 	res := callView(t, mislabeled)
 	if res[viewFormatKey] != "png" {
@@ -179,8 +172,8 @@ func TestViewRejectsBadPaths(t *testing.T) {
 		path string
 		want string
 	}{
-		{"", "`Path` cannot be empty"},
-		{"   ", "`Path` cannot be empty"},
+		{"", "`path` cannot be empty"},
+		{"   ", "`path` cannot be empty"},
 		{filepath.Join(dir, "missing.png"), "no such file"},
 		{filepath.Join(dir, "dir.png"), "path is a directory"},
 	}
@@ -201,7 +194,6 @@ func TestParseViewResult(t *testing.T) {
 		t.Fatalf("ParseViewImageResult = %+v, %v", img, ok)
 	}
 
-	// 投递失败的结果、别的工具的结果、工具报错（nil）：都不得触发投递。
 	if _, ok := ParseViewImageResult(ViewImageUndelivered(errors.New("x"))); ok {
 		t.Fatal("an undelivered result must not be parsed as a loadable image")
 	}
@@ -224,7 +216,6 @@ func TestViewUndelivered(t *testing.T) {
 	}
 }
 
-// view_image 必须是框架可执行的 CallableTool：GetViewImageTools 返回的实例直接经框架入口调用。
 func TestGetViewToolsCallable(t *testing.T) {
 	tools := GetViewImageTools()
 	if len(tools) != 1 {
@@ -237,7 +228,7 @@ func TestGetViewToolsCallable(t *testing.T) {
 	if !ok {
 		t.Fatalf("view_image tool is %T, which the framework cannot execute", tools[0])
 	}
-	if _, err := callable.Call(context.Background(), []byte(`{"Path":""}`)); err == nil {
+	if _, err := callable.Call(context.Background(), []byte(`{"path":""}`)); err == nil {
 		t.Fatal("Call must reach ViewImage's own validation")
 	}
 }

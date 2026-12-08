@@ -1,13 +1,5 @@
 package tui
 
-// 全量重放性能基准：真实规模会话（20 轮×重内容）测量 composeView 成本。
-// ms 级差异人不可感知，缓存已全部删除；本基准的真正用途是诊断规模化悬崖
-// （全量重放随会话长度线性增长）——数百轮重会话感到卡顿时先跑这里拿基线。
-//
-// 运行：go test ./service/tui/ -run XXX -bench BenchmarkCompose -benchtime 5x -count 3
-// 帧预算参考：单次 compose 冷成本 < 30ms 流畅；> 100ms 可感知卡顿
-//（composeInterval=100ms、pullInterval=30ms）。
-
 import (
 	"encoding/json"
 	"fmt"
@@ -18,36 +10,32 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/model"
 )
 
-// fakeView 固定返回预置记录集的假引擎（只实现基准需要的部分）。
+// fakeView 是用于测试和基准的 EngineView 桩实现。
 type fakeView struct {
 	records   []string
-	denyNew   bool // NewConversation 模拟 running 拒绝
-	denyClear bool // ClearRecords 模拟 running 拒绝
+	denyNew   bool
+	denyClear bool
 }
 
-func (f *fakeView) Version() uint64               { return 1 }
-func (f *fakeView) Records() []string             { return f.records }
-func (f *fakeView) RunStateJSON() string          { return `{"running":false}` }
-func (f *fakeView) NoticeJSON() string            { return `{"kind":"none"}` }
-func (f *fakeView) StartupInfo() ([]string, bool) { return nil, false }
-func (f *fakeView) SubmitInput(line string) bool  { return true }
-func (f *fakeView) Interrupt() bool               { return true }
-
-// ── 斜杠命令的能力接口（注册表与分发在前端 slash.go）──
+func (f *fakeView) Version() uint64                  { return 1 }
+func (f *fakeView) Records() []string                { return f.records }
+func (f *fakeView) RunStateJSON() string             { return `{"running":false}` }
+func (f *fakeView) NoticeJSON() string               { return `{"kind":"none"}` }
+func (f *fakeView) StartupInfo() ([]string, bool)    { return nil, false }
+func (f *fakeView) SubmitInput(line string) bool     { return true }
+func (f *fakeView) Interrupt() bool                  { return true }
 func (f *fakeView) Shutdown()                        {}
 func (f *fakeView) NewConversation() bool            { return !f.denyNew }
 func (f *fakeView) ClearRecords() bool               { return !f.denyClear }
 func (f *fakeView) ListResumeItems() string          { return "[]" }
 func (f *fakeView) CheckoutSession(id string) error  { return nil }
 func (f *fakeView) StartGoal(objective string) error { return nil }
-
-// ── 首次启动配置页 ──
-func (f *fakeView) FirstStartupJSON() string { return `{"state":"ready"}` }
+func (f *fakeView) FirstStartupJSON() string         { return `{"state":"ready"}` }
 func (f *fakeView) ApplyFirstStartupConfig(vals map[string]string) error {
 	return nil
 }
 
-// buildSession 构造真实规模的会话：20 轮 ×（用户输入 + 思考 + 表格正文 + 工具调用与结果）。
+// buildSession 构造用于基准测试的 20 轮多工具会话记录。
 func buildSession() []string {
 	var recs []string
 	wire := func(typ string, m model.Message) string {
@@ -75,7 +63,7 @@ func buildSession() []string {
 	}
 
 	diff := "--- a/x.go\n+++ b/x.go\n@@ -10,4 +10,6 @@\n ctx line here\n-old code one\n-old code two\n+new code one\n+new code two\n+new code three\n ctx line tail\n"
-	code := strings.Repeat("func handler(n int) error {\n\tif n == 0 {\n\t\treturn nil\n\t}\n\treturn handler(n - 1)\n}\n\n", 12) // ~120 行
+	code := strings.Repeat("func handler(n int) error {\n\tif n == 0 {\n\t\treturn nil\n\t}\n\treturn handler(n - 1)\n}\n\n", 12)
 	output := ""
 	for i := 0; i < 60; i++ {
 		output += fmt.Sprintf("2026-10-13T12:21:%02d+08:00    DEBUG    processor/functioncall.go:2748    Executing tool write_file with args: {\"path\": \"/home/lfz/hyperbot/x.go\"}\n", i%60)
@@ -108,12 +96,11 @@ func newBenchTUI() *TUI {
 	return t
 }
 
-// BenchmarkComposeWarm 稳态：缓存全命中的每帧全量重放（当前架构的持续成本）。
 func BenchmarkComposeWarm(b *testing.B) {
 	t := newBenchTUI()
 	st := newPullState()
 	st.width = 120
-	_, _ = t.composeView(st) // 预热
+	_, _ = t.composeView(st)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_, _ = t.composeView(st)

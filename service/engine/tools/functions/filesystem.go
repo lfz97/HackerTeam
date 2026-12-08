@@ -23,7 +23,6 @@ const (
 	globToolName     string = "glob"
 )
 
-// fileInfo 是 ListDir 返回的单条目录项信息
 type fileInfo struct {
 	Name     string      `json:"name"`
 	Size     int64       `json:"size"`
@@ -32,7 +31,7 @@ type fileInfo struct {
 	ModeTime string      `json:"mod_time"`
 }
 
-// 列出指定目录下的文件和子目录
+// ListDir 列出指定目录下的文件和子目录。
 func ListDir(ctx context.Context, req struct {
 	Path string `json:"path" jsonschema:"description=要列出文件的目录路径。默认为当前目录。"`
 }) (map[string]string, error) {
@@ -67,7 +66,7 @@ func ListDir(ctx context.Context, req struct {
 	}, nil
 }
 
-// 创建目录
+// MakeDir 创建目录，支持递归创建父目录。
 func MakeDir(ctx context.Context, req struct {
 	Path    string `json:"path" jsonschema:"description=要创建的目录路径。"`
 	Parents bool   `json:"parents" jsonschema:"description=是否自动创建父目录。默认为false。"`
@@ -91,7 +90,7 @@ func MakeDir(ctx context.Context, req struct {
 	}, nil
 }
 
-// 复制文件或目录
+// CopyPath 复制文件或目录。
 func CopyPath(ctx context.Context, req struct {
 	Src string `json:"src" jsonschema:"description=源文件或目录路径。"`
 	Dst string `json:"dst" jsonschema:"description=目标文件或目录路径。"`
@@ -116,7 +115,7 @@ func CopyPath(ctx context.Context, req struct {
 	}, nil
 }
 
-// 移动或重命名文件或目录
+// MovePath 移动或重命名文件或目录，支持跨设备降级复制删除。
 func MovePath(ctx context.Context, req struct {
 	OldPath string `json:"oldPath" jsonschema:"description=要移动或重命名的文件或目录的原路径。"`
 	NewPath string `json:"newPath" jsonschema:"description=要移动或重命名的文件或目录的新路径。"`
@@ -127,7 +126,6 @@ func MovePath(ctx context.Context, req struct {
 	if req.OldPath == req.NewPath {
 		return nil, errors.New("`oldPath` and `newPath` can't be the same!")
 	}
-	// 同设备直接重命名
 	if err := os.Rename(req.OldPath, req.NewPath); err == nil {
 		return map[string]string{
 			"old_path": req.OldPath,
@@ -136,7 +134,7 @@ func MovePath(ctx context.Context, req struct {
 	} else if !errors.Is(err, syscall.EXDEV) {
 		return nil, err
 	}
-	// 跨设备移动：先删目标（避免合并），复制源，再删源
+	// 跨设备时先删除已存在目标避免目录合并，再复制并删除源路径
 	if err := os.RemoveAll(req.NewPath); err != nil {
 		return nil, fmt.Errorf("failed to remove existing destination: %w", err)
 	}
@@ -180,7 +178,6 @@ func Glob(ctx context.Context, req struct {
 			return err
 		}
 		if rel != "." {
-			// 深度 = 相对路径中用分隔符分隔的组件数
 			depth := len(strings.Split(rel, string(os.PathSeparator))) - 1
 			if depth > req.Depth && req.Depth >= 0 {
 				return filepath.SkipDir
@@ -205,7 +202,7 @@ func Glob(ctx context.Context, req struct {
 	}, nil
 }
 
-// 获取文件系统相关工具集合
+// GetFileSystemTools 返回文件系统操作工具集合。
 func GetFileSystemTools() []tool.Tool {
 	listDirTool := function.NewFunctionTool(
 		ListDir,

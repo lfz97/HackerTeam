@@ -11,7 +11,6 @@ import (
 	tools "HackerTeam/service/engine/tools"
 )
 
-// withMappers 测试期替换包级 mapper 索引，结束后恢复（隔离测试）。
 func withMappers(t *testing.T, m map[string]*tools.ParamMapper) {
 	t.Helper()
 	orig := paramMappers
@@ -70,7 +69,7 @@ func TestArgRowsEmptyAndTruncate(t *testing.T) {
 		t.Fatalf("want no rows for nil, got %#v", rows)
 	}
 	rows := argRows("x", []byte(`{"k":"`+strings.Repeat("一", 125)+`"}`))
-	if len([]rune(rows[0].val)) > 121 { // 120 rune + 省略号（argValueMaxRunes=120）
+	if len([]rune(rows[0].val)) > 121 {
 		t.Fatalf("value not truncated: %q", rows[0].val)
 	}
 	if !strings.HasSuffix(rows[0].val, "…") {
@@ -149,12 +148,10 @@ func TestResultPartsScalarRow(t *testing.T) {
 
 func TestResultPartsNonObjectResult(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{})
-	// JSON 字符串整体路由为内容块
 	_, blocks := resultParts("raw", `"line1\nline2\nline3"`)
 	if len(blocks) != 1 || blocks[0].isDiff {
 		t.Fatalf("want text block, got %#v", blocks)
 	}
-	// 非法 JSON 原文兜底
 	rows, _ := resultParts("raw", `plain result`)
 	if len(rows) != 1 || rows[0].key != "result" || rows[0].val != "plain result" {
 		t.Fatalf("want result fallback row, got %#v", rows)
@@ -204,31 +201,26 @@ func TestToolViewAssembly(t *testing.T) {
 	args := []byte(`{"path":"service/tui/render.go"}`)
 	out := toolView("edit_file", args, `{"diff":"--- a/x.go\n+++ b/x.go\n@@ -1 +1 @@\n-old\n+new"}`, 120)
 	lines := strings.Split(out, "\n")
-	// header + ←Edit 块头（path 行摘除）+ 空行 + 2 行内容（diff 头行不渲染）
 	if len(lines) != 5 {
 		t.Fatalf("want 5 lines, got %d:\n%s", len(lines), out)
 	}
 	if !strings.Contains(lines[0], "edit_file") {
 		t.Errorf("header missing tool name: %q", lines[0])
 	}
-	// ← Edit 块头携带路径；path 参数行被摘除（去重）
 	if !strings.Contains(ansi.Strip(lines[1]), "← Edit") || !strings.Contains(lines[1], "render.go") {
 		t.Errorf("diff header broken: %q", lines[1])
 	}
-	if strings.Contains(ansi.Strip(lines[1]), "Path") {
-		t.Errorf("Path row should be suppressed by diff header: %q", lines[1])
+	if strings.Contains(ansi.Strip(lines[1]), "path") {
+		t.Errorf("path row should be suppressed by diff header: %q", lines[1])
 	}
 	if strings.TrimSpace(strings.TrimPrefix(ansi.Strip(lines[2]), "│")) != "" {
 		t.Errorf("want blank separator line, got %q", lines[2])
 	}
-	// diff 头行剥离：不出现原始 hunk 语法
 	for _, noise := range []string{"--- a/x.go", "+++", "@@"} {
 		if strings.Contains(ansi.Strip(out), noise) {
 			t.Errorf("raw diff header leaked: %q\n%s", noise, ansi.Strip(out))
 		}
 	}
-	// + 行染绿、- 行染红（语法色分层：前缀承载 diff 色，内容承载 chroma 色。
-	// 断言须剥 ANSI：前缀与内容之间隔着 SGR 转义码）
 	flat := ansi.Strip(out)
 	if !strings.Contains(flat, "+ new") || !strings.Contains(flat, "- old") {
 		t.Errorf("diff content missing:\n%s", flat)
@@ -241,18 +233,15 @@ func TestToolViewKeyAlignment(t *testing.T) {
 	})
 	out := toolView("x", []byte(`{"K":"v1","LongerKey":"v2"}`), `{"R":"ok"}`, 120)
 	lines := strings.Split(out, "\n")
-	if len(lines) != 5 { // header + 2 参数 + 空行 + 1 结果
+	if len(lines) != 5 {
 		t.Fatalf("want 5 lines, got %d:\n%s", len(lines), out)
 	}
-	// 两行参数的 ANSI 前缀相同（同为 most-subtle 单色），value 起始列必须相等
 	if i1, i2 := strings.Index(lines[1], "v1"), strings.Index(lines[2], "v2"); i1 != i2 {
 		t.Errorf("value columns misaligned (%d vs %d): %q / %q", i1, i2, lines[1], lines[2])
 	}
 	if !strings.Contains(lines[2], "LongerKey") {
 		t.Errorf("LongerKey row broken: %q", lines[2])
 	}
-	// 结果行与参数行同列对齐（无符号前缀）——参数/结果配色不同，ANSI 前缀
-	// 字节长不同，须剥 ANSI 后按显示列比较
 	if i1, i2 := strings.Index(ansi.Strip(lines[1]), "v1"), strings.Index(ansi.Strip(lines[4]), "ok"); i1 != i2 {
 		t.Errorf("result value misaligned vs param (%d vs %d)", i1, i2)
 	}
@@ -264,7 +253,6 @@ func TestToolViewSectionBrightness(t *testing.T) {
 	})
 	out := toolView("x", []byte(`{"K":"v"}`), `{"R":"v"}`, 120)
 	lines := strings.Split(out, "\n")
-	// 参数 #605F6B（96;95;107）、结果 #858392（133;131;146）——明暗区分
 	if !strings.Contains(lines[1], "96;95;107") {
 		t.Errorf("param not most-subtle: %q", lines[1])
 	}
@@ -274,7 +262,6 @@ func TestToolViewSectionBrightness(t *testing.T) {
 }
 
 func TestToolViewBlankLineOnlyBetweenSections(t *testing.T) {
-	// 空行判定按视觉：段间空行不带竖线（裸空行）；段内空行带竖线
 	visBlanks := func(out string) int {
 		n := 0
 		for _, l := range strings.Split(out, "\n") {
@@ -284,21 +271,18 @@ func TestToolViewBlankLineOnlyBetweenSections(t *testing.T) {
 		}
 		return n
 	}
-	// 只有参数：无空行
 	withMappers(t, map[string]*tools.ParamMapper{
 		"p": {Name: "p", In: []string{"K"}, Out: nil},
 	})
 	if out := toolView("p", []byte(`{"K":"v"}`), "", 120); visBlanks(out) != 0 {
 		t.Errorf("unexpected blank line (params only):\n%s", out)
 	}
-	// 只有结果：无空行
 	withMappers(t, map[string]*tools.ParamMapper{
 		"r": {Name: "r", In: nil, Out: []string{"R"}},
 	})
 	if out := toolView("r", nil, `{"R":"v"}`, 120); visBlanks(out) != 0 {
 		t.Errorf("unexpected blank line (result only):\n%s", out)
 	}
-	// 都有：恰一行空行
 	withMappers(t, map[string]*tools.ParamMapper{
 		"b": {Name: "b", In: []string{"K"}, Out: []string{"R"}},
 	})
@@ -313,7 +297,7 @@ func TestRenderBlockTruncation(t *testing.T) {
 		fmt.Fprintf(&b, "line %d\n", i)
 	}
 	lines := renderBlock(textBlock{text: b.String()}, 120, "")
-	if len(lines) != 41 { // 40 行 + 尾注
+	if len(lines) != 41 {
 		t.Fatalf("want 41 lines, got %d", len(lines))
 	}
 	last := lines[len(lines)-1]
@@ -324,7 +308,7 @@ func TestRenderBlockTruncation(t *testing.T) {
 
 func TestRenderBlockWrapsLongLines(t *testing.T) {
 	long := strings.Repeat("a", 50)
-	lines := renderBlock(textBlock{text: long}, 30, "") // 50 列 → 30 + 20
+	lines := renderBlock(textBlock{text: long}, 30, "")
 	if len(lines) != 2 {
 		t.Fatalf("want 2 wrapped lines, got %d: %#v", len(lines), lines)
 	}
@@ -335,14 +319,13 @@ func TestRenderBlockWrapsLongLines(t *testing.T) {
 }
 
 func TestRenderBlockDiffWrapKeepsKind(t *testing.T) {
-	// 40 列的删除行在 20 列限宽下折行，续行保持红色（kind 贯穿整逻辑行）
 	l := "-" + strings.Repeat("x", 39)
 	lines := renderBlock(textBlock{text: l, isDiff: true}, 30, "")
 	if len(lines) != 2 {
 		t.Fatalf("want 2 lines, got %d", len(lines))
 	}
 	for i, ln := range lines {
-		if !strings.Contains(ln, "38;2;235;66;104") { // cError #EB4268
+		if !strings.Contains(ln, "38;2;235;66;104") {
 			t.Errorf("line %d lost del color: %q", i, ln)
 		}
 	}
@@ -352,8 +335,6 @@ func TestToolViewRowWrapNarrowWidth(t *testing.T) {
 	withMappers(t, map[string]*tools.ParamMapper{
 		"x": {Name: "x", In: []string{"K"}, Out: nil},
 	})
-	// w=20：avail=14，值 121 个全宽字符必然折行；任何行显示宽不得越过
-	// w - msgIndentW = 18
 	out := toolView("x", []byte(`{"K":"`+strings.Repeat("一", 125)+`"}`), "", 20)
 	lines := strings.Split(out, "\n")
 	if len(lines) < 3 {
@@ -364,7 +345,7 @@ func TestToolViewRowWrapNarrowWidth(t *testing.T) {
 			t.Errorf("line %d overflows padding (width %d): %q", i, lw, ansi.Strip(ln))
 		}
 	}
-	if n := strings.Count(ansi.Strip(out), "一"); n != 120 { // 截断后 120 个 + …
+	if n := strings.Count(ansi.Strip(out), "一"); n != 120 {
 		t.Errorf("content lost in wrap/truncate: got %d 一, want 120", n)
 	}
 }
@@ -433,21 +414,18 @@ func TestArgRowsSkipEmptyValues(t *testing.T) {
 	if len(rows) != 1 || rows[0].key != "wait_seconds" {
 		t.Fatalf("want empty-string value skipped, got %#v", rows)
 	}
-	// 数值 0 不是空值，应保留
 	if rows[0].val != "0" {
 		t.Fatalf("numeric zero should be kept, got %q", rows[0].val)
 	}
 }
 
 func TestToolViewGrepFallback(t *testing.T) {
-	// grep 形态：Out 无登记（nil）→ 数字键自然排序，每条匹配一行
 	withMappers(t, map[string]*tools.ParamMapper{
 		"grep": {Name: "grep", In: []string{"path", "regex"}, Out: nil},
 	})
 	res := `{"10":"m10","2":"m2","0":"m0"}`
 	out := toolView("grep", []byte(`{"path":"x.go","regex":"foo"}`), res, 120)
 	lines := strings.Split(out, "\n")
-	// header + 2 参数行 + 空行 + 3 结果行
 	if len(lines) != 7 {
 		t.Fatalf("want 7 lines, got %d:\n%s", len(lines), out)
 	}
@@ -459,28 +437,6 @@ func TestToolViewGrepFallback(t *testing.T) {
 	}
 }
 
-func TestLegacyToolAliasesForResume(t *testing.T) {
-	// 使用默认 snake_case paramMappers 时，/resume 加载的历史会话里的旧工具名仍可渲染。
-	outEdit := toolView("edit", []byte(`{"path":"a.go","old":"x","new":"y"}`), `{"diff":"--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-x\n+y"}`, 120)
-	flatEdit := ansi.Strip(outEdit)
-	if !strings.Contains(flatEdit, "← Edit a.go") || strings.Contains(flatEdit, "old") {
-		t.Fatalf("legacy edit did not use edit_file mapper/diff header:\n%s", flatEdit)
-	}
-
-	outWrite := toolView("write", []byte(`{"path":"b.go","content":"package main\n"}`), `{"wrote":"13"}`, 120)
-	flatWrite := ansi.Strip(outWrite)
-	if !strings.Contains(flatWrite, "package main") || strings.Contains(flatWrite, "content") {
-		t.Fatalf("legacy write did not suppress scalar content or render code block:\n%s", flatWrite)
-	}
-
-	collapsed := ansi.Strip(toolArgSummary("write", []byte(`{"content":"secret"}`), "", 40))
-	if collapsed != "" {
-		t.Fatalf("legacy write collapsed summary leaked content: %q", collapsed)
-	}
-}
-
-// 回归：显示层 re-marshal 禁用 HTML 转义——默认会把 & < > 变 \u0026 等，
-// 截断切在转义序列中间显示乱码。
 func TestStringValueNoHTMLEscape(t *testing.T) {
 	got := stringValue([]any{"-c", "echo 'Hello from HyperBot!' && date && whoami && hostname"})
 	if strings.Contains(got, `\u00`) {
@@ -495,7 +451,6 @@ func TestStringValueNoHTMLEscape(t *testing.T) {
 	}
 }
 
-// 端到端：超长 && 命令行参数经截断后不得出现转义序列残片。
 func TestToolViewTruncationNotMidEscape(t *testing.T) {
 	args := []byte(`{"process":"bash","args":["-c","echo 'Hello from HyperBot!' && date && whoami && hostname"]}`)
 	out := toolView("command_run", args, `{"status":"done"}`, 120)

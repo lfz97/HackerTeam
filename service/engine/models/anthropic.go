@@ -9,7 +9,7 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/model/anthropic"
 )
 
-// 兼容 anthropic 协议的模型构造，方便后续替换模型提供商。
+// Anthropic 构造兼容 Anthropic 协议的模型实例。
 func Anthropic(config config.Model) *anthropic.Model {
 	var modelInstance *anthropic.Model
 	opts := []anthropic.Option{

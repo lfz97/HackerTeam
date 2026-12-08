@@ -5,6 +5,9 @@ package engine
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"HackerTeam/service/engine/config"
@@ -168,5 +171,76 @@ func TestLoadMCPFromConfig(t *testing.T) {
 
 	if got := namesOf(latest); !equalStrings(got, []string{"http1", "mcp_1", "stdio1"}) {
 		t.Fatalf("应构建 http1/mcp_1/stdio1（禁用跳过、未命名给默认名），得到 %v", got)
+	}
+}
+
+// 启动装配（flush）即需加载惰性 MCP 实例，否则启动横幅的 mcp 计数恒为 0
+// （refreshMCPFromConfig 此前仅在首轮运行时的 reload 调用）。
+func TestFlushPopulatesMCPCountForStartupBanner(t *testing.T) {
+	root := t.TempDir()
+	cfgDir := filepath.Join(root, ".HackerTeam")
+	skillsDir := filepath.Join(cfgDir, "Skills")
+	cwd := filepath.Join(root, "cwd")
+	for _, d := range []string{cfgDir, skillsDir, cwd} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfgPath := filepath.Join(cfgDir, "HackerTeam.yaml")
+	yamlBody := `user:
+  userid: "uid-test"
+model:
+  model: "deepseek-chat"
+  baseurl: "https://api.deepseek.com"
+  apikey: "sk-test"
+  apitype: "openai"
+  contextwindow: 64000
+http_mcp:
+  - name: "http1"
+    enabled: true
+    type: "streamable_http"
+    endpoint: "http://127.0.0.1:19999/mcp"
+  - name: "http_off"
+    enabled: false
+    type: "streamable_http"
+    endpoint: "http://127.0.0.1:19998/mcp"
+stdin_mcp:
+  - name: "stdio1"
+    enabled: true
+    command: "definitely-not-invoked-at-flush"
+    args: ["--flag"]
+`
+	if err := os.WriteFile(cfgPath, []byte(yamlBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	e := &Engine{
+		Agentname:            "HackerTeam",
+		CWD:                  cwd,
+		ExeDir:               root,
+		ConfigFolderPath:     cfgDir,
+		HackerTeamConfigPath: cfgPath,
+		SkillsFolderPath:     skillsDir,
+	}
+	if err := e.flush(); err != nil {
+		t.Fatalf("flush failed: %v", err)
+	}
+	t.Cleanup(func() { e.Shutdown() })
+	e.randomStartID()
+
+	if len(e.mcpToolsets) != 2 {
+		t.Fatalf("flush 应装载 2 个启用的 MCP（惰性未连接），实际 %d (%v)", len(e.mcpToolsets), namesOf(e.mcpToolsets))
+	}
+	lines := strings.Join(e.startupInfoLines(), "\n")
+	if !strings.Contains(lines, "mcp 2") {
+		t.Fatalf("startupInfoLines 应包含正确的 mcp 计数 'mcp 2'，实际:\n%s", lines)
+	}
+
+	// 再次 flush 应能安全关闭并重建 mcpToolsets。
+	if err := e.flush(); err != nil {
+		t.Fatalf("second flush failed: %v", err)
+	}
+	if len(e.mcpToolsets) != 2 {
+		t.Fatalf("second flush 应保留 2 个启用的 MCP，实际 %d", len(e.mcpToolsets))
 	}
 }

@@ -26,7 +26,8 @@ type pullState struct {
 	pending       bool      // 有待重组的视图（节流窗口内推迟，不会丢）
 	lastCompose   time.Time // 上次视图重组时间（节流）
 	composedWidth int       // 当前 st.view 排版时的宽度（0=尚未排版，变化即强制重组）
-	banner        string    // 启动横幅（就绪后进视图头部，只渲染一次）
+	bannerLines   []string  // 启动横幅原始信息行（resize 时随 w 重排，避免固定宽或裁边）
+	banner        string    // 按当前宽度排版后的启动横幅
 	bannerDone    bool
 	bootDone      bool // 首次启动状态已决（离开 booting 即停拉，帧不再携带）
 	lastFatal     *wireFatal
@@ -82,10 +83,11 @@ func (t *TUI) pullOnce(w int) (frameMsg, bool) {
 		return frameMsg{}, false // 坏帧不致盲：下一轮重拉
 	}
 
-	// 启动横幅：宽度就绪后组装一次（0 宽度会把横幅永久降级成堆叠版）。
+	// 启动横幅：就绪且宽度就绪后拿到原始信息行；后续 resize 随新宽度重排。
 	if !st.bannerDone && w > 0 {
 		if lines, ok := t.fetchStartupInfo(); ok {
 			st.bannerDone = true
+			st.bannerLines = lines
 			st.banner = composeBanner(lines, w)
 			st.pending = true
 		}
@@ -102,8 +104,11 @@ func (t *TUI) pullOnce(w int) (frameMsg, bool) {
 		st.pending = true
 	}
 	// 宽度变化强制重组（绕过节流）：applyViewText 不改写内容，resize 后
-	// 旧排版尽快被新宽度重组替换。
+	// 旧排版与启动横幅一并按新宽度重排。
 	widthChanged := st.composedWidth != w && w > 0
+	if widthChanged && st.bannerDone {
+		st.banner = composeBanner(st.bannerLines, w)
+	}
 	if (st.pending && time.Since(st.lastCompose) >= composeInterval) || widthChanged {
 		st.pending = false
 		st.lastCompose = time.Now()

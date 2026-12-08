@@ -217,6 +217,7 @@ func (e *Engine) flush() error {
 		return err
 	}
 	e.buildBuiltinAssets()
+	e.refreshMCPFromConfig()
 	return e.newRunner()
 }
 
@@ -272,8 +273,8 @@ func (e *Engine) ApplyFirstStartupConfig(vals map[string]string) error {
 	// 就绪尾段与 Init 的非首启路径一致：会话 ID 与横幅先于 BootReady 写入
 	// （观察到 Ready ⇒ 横幅已就绪）。配置页是模态的、无对话，此前不生成。
 	e.randomStartID()
-	e.setBootState(BootReady, nil) // 成对写：清空预填值 + 推进状态，同一临界区（裸写 firstStartupFields 是数据竞争）
 	e.setStartupInfo(e.startupInfoLines())
+	e.setBootState(BootReady, nil) // 成对写：清空预填值 + 推进状态，同一临界区（裸写 firstStartupFields 是数据竞争）
 	return nil
 }
 

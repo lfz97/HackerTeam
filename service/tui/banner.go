@@ -9,8 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// 启动横幅：圆角盒双栏布局（参考 Claude Code 欢迎区）——
-// 左栏 Welcome + H 字标 + 模型/目录，右栏 Tips + What's new。
+// 启动横幅：无边框双栏极简布局（左梯度字标 + 标题，右系统信息），
+// 按可用宽度裁剪信息行但不强行拉宽填充；窄终端自动降级为紧凑版。
 // 拼版方法不读 model、宽度作参数传入，可以直接对 banner 单测。
 
 const (
@@ -20,9 +20,8 @@ const (
 
 	bannerTitle     = "HackerTeam"
 	bannerVersion   = "v3" //大版本号，发版时更新
-	bannerLogoGap   = 3    // logo 与欢迎语的间隔列（仅窄终端降级版使用）
-	bannerLeftW     = 34   // 左栏列宽（含内边距），信息行超出即截断
-	bannerPadding   = 1    // 盒内左右内边距
+	bannerLogoGap   = 3    // 左 logo 与右信息栏之间的间距
+	bannerLogoW     = 19   // bannerLogo 固定显示列宽（"███████████████████" = 19 列）
 	bannerRightMinW = 24   // 右栏压缩下限，低于它放弃双栏改走紧凑堆叠
 )
 
@@ -36,7 +35,7 @@ var bannerLogo = []string{
 	"▀█████████████████▀",
 }
 
-// banner 描述一条启动横幅：H 字标 + Engine 的信息行。
+// banner 描述一条启动横幅：机器人字标 + Engine 的信息行。
 type banner struct {
 	logo []string // 字标行
 	info []string // Engine 拼好的 "label<pad>value" 行
@@ -50,72 +49,55 @@ func newBanner(infoLines []string) *banner {
 	}
 }
 
-// compose 按可用宽度拼出横幅文本（不含首尾换行）。终端放不下双栏盒
-// 就降级为紧凑堆叠版。
+// compose 按可用宽度拼出横幅文本（不含首尾换行）。终端过窄放不下双栏时
+// 自动降级为紧凑版。
 func (b *banner) compose(width int) string {
-	if box := b.composeBox(width); box != "" {
-		return box
+	if twoCol := b.composeTwoCol(width); twoCol != "" {
+		return twoCol
 	}
 	return b.composeCompact(width)
 }
 
-// composeBox 双栏圆角盒，盒宽=终端宽（左右边距对称）。宽度不足（返回
-// 空串）时由 compose 降级。
-func (b *banner) composeBox(width int) string {
-	m := make(map[string]string, len(b.info))
-	for _, line := range b.info {
-		if label, value := infoParts(line); label != "" {
-			m[label] = value
-		}
-	}
-
-	inner := width - 2                                  //去掉左右边框后的内容宽
-	rightW := inner - bannerLeftW - 2 - bannerPadding*2 //右栏列宽
+// composeTwoCol 无边框双栏布局：左栏标题 + 渐变 logo，右栏系统信息，
+// 按内容自然收尾、不做满屏空白填充；宽度不足（返回空串）时由 compose 降级。
+func (b *banner) composeTwoCol(width int) string {
+	rightW := width - bannerLogoW - bannerLogoGap
 	if rightW < bannerRightMinW {
-		return "" //放不下右栏，降级
+		return "" // 放不下右栏，降级紧凑版
 	}
 
-	center := lipgloss.NewStyle().Width(bannerLeftW).Align(lipgloss.Center)
+	left := make([]string, 0, 1+len(b.logo))
+	left = append(left, centerStyled(bannerTitle+" "+bannerVersion, bannerLogoW, brandText))
+	left = append(left, b.coloredLogo()...)
 
-	// 左右两栏内容块在盒内垂直居中，块高差由居中摊平；
-	// 快捷键说明底部提示条已常驻，右栏不再重复。
-	logo := b.coloredLogo()
-	leftH := 2 + len(logo)
 	stats := make([]string, 0, len(b.info))
 	for _, line := range b.info {
-		if label, _ := infoParts(line); label != "" {
-			stats = append(stats, subText(line))
+		if strings.TrimSpace(line) != "" {
+			stats = append(stats, styleInfoLine(line))
 		}
 	}
-	rightH := 1 + len(stats)
-	contentRows := max(leftH, rightH)
-	rows := contentRows + 2
-	leftTop := 1 + (contentRows-leftH)/2
-	rightTop := 1 + (contentRows-rightH)/2
 
-	left := make([]string, rows)
-	left[leftTop] = center.Render("Welcome back!")
-	for i, row := range logo {
-		left[leftTop+2+i] = center.Render(row)
-	}
-	right := make([]string, rows)
-	right[rightTop] = brandText("system")
-	for i, s := range stats {
-		right[rightTop+1+i] = s
-	}
-
+	rows := max(len(left), len(stats))
 	var s strings.Builder
-	//顶边框嵌品牌色标题（同 codebuddy：cliName 放 border text，offset 3）
-	title := "─ " + brandText(bannerTitle+" "+bannerVersion) + " "
-	s.WriteString("╭" + title + strings.Repeat("─", inner-ansi.StringWidth(title)) + "╮\n")
+	gap := strings.Repeat(" ", bannerLogoGap)
 	for i := 0; i < rows; i++ {
-		s.WriteString("│ " + fitWidth(left[i], bannerLeftW) + "  " + fitWidth(right[i], rightW) + " │\n")
+		if i > 0 {
+			s.WriteByte('\n')
+		}
+		var lcell string
+		if i < len(left) {
+			lcell = left[i]
+		}
+		if i < len(stats) {
+			s.WriteString(fitWidth(lcell, bannerLogoW) + gap + clampWidth(stats[i], rightW))
+		} else {
+			s.WriteString(strings.TrimRight(lcell, " "))
+		}
 	}
-	s.WriteString("╰" + strings.Repeat("─", inner) + "╯")
 	return s.String()
 }
 
-// composeCompact 窄终端降级版：logo 左、信息行右，无边框。
+// composeCompact 窄终端降级版：logo 左、精简摘要行右，无边框。
 func (b *banner) composeCompact(width int) string {
 	clamp := func(s string) string {
 		if width <= 0 {
@@ -129,9 +111,9 @@ func (b *banner) composeCompact(width int) string {
 
 	var s strings.Builder
 	for i, row := range logo {
-		line := row + strings.Repeat(" ", bannerLogoGap)
+		line := row
 		if i < len(headlines) && headlines[i] != "" {
-			line += headlines[i]
+			line += strings.Repeat(" ", bannerLogoGap) + headlines[i]
 		}
 		s.WriteString(clamp(line))
 		if i < len(logo)-1 {
@@ -141,7 +123,7 @@ func (b *banner) composeCompact(width int) string {
 	return s.String()
 }
 
-// headlines 信息行（与 logo 行数对齐）：产品名 / 模型 · 工具统计 / 工作目录。
+// headlines 信息行（与 logo 行数对齐）：品牌名 / 模型 · 工具统计 / 工作目录。
 func (b *banner) headlines() []string {
 	m := make(map[string]string, len(b.info))
 	for _, line := range b.info {
@@ -160,10 +142,14 @@ func (b *banner) headlines() []string {
 		}
 		line2 += v
 	}
-	return []string{bannerTitle, line2, m["cwd"]}
+	return []string{
+		brandText(bannerTitle + " " + bannerVersion),
+		subText(line2),
+		subText(m["cwd"]),
+	}
 }
 
-// coloredLogo 逐行纵向渐变（3 行：青 → 紫）。
+// coloredLogo 逐行纵向渐变（青 → 紫）。
 func (b *banner) coloredLogo() []string {
 	out := make([]string, len(b.logo))
 	for i, row := range b.logo {
@@ -176,12 +162,23 @@ func (b *banner) coloredLogo() []string {
 	return out
 }
 
-// brandText 品牌色文本（右栏标题）。
+// brandText 品牌色文本。
 func brandText(text string) string {
 	return lipgloss.NewStyle().
 		Bold(true).
 		Foreground(lipgloss.Color(bannerGradientFrom)).
 		Render(text)
+}
+
+// centerStyled 按纯文本显示宽度居中套色，超宽时退回截断对齐。
+func centerStyled(plain string, w int, styleFn func(string) string) string {
+	pw := ansi.StringWidth(plain)
+	if pw >= w {
+		return fitWidth(styleFn(plain), w)
+	}
+	padL := (w - pw) / 2
+	padR := w - pw - padL
+	return strings.Repeat(" ", padL) + styleFn(plain) + strings.Repeat(" ", padR)
 }
 
 // infoParts 拆 "label<pad到13列>value" 行：首个连续 2 空格之前是标签
@@ -192,6 +189,25 @@ func infoParts(line string) (label, value string) {
 		return "", strings.TrimSpace(line)
 	}
 	return strings.TrimSpace(line[:i]), strings.TrimLeft(line[i:], " ")
+}
+
+// styleInfoLine 为 "label<pad>value" 保留列对齐并用两档灰区分键值层次；
+// 非 "label  value" 格式的行整体走次文本色。
+func styleInfoLine(line string) string {
+	i := strings.Index(line, "  ")
+	if i < 0 {
+		return subText(line)
+	}
+	valStart := i
+	for valStart < len(line) && line[valStart] == ' ' {
+		valStart++
+	}
+	labelPad := line[:valStart]
+	value := line[valStart:]
+	if value == "" {
+		return colorText(cFgMuted, line)
+	}
+	return colorText(cFgMuted, labelPad) + colorText(cFgSubtle, value)
 }
 
 // ---------- 渐变辅助 ----------
@@ -214,22 +230,6 @@ func hexLerp(from, to string, t float64) string {
 	g := uint8(g1 + (g2-g1)*t)
 	b := uint8(b1 + (b2-b1)*t)
 	return fmt.Sprintf("#%02x%02x%02x", r, g, b)
-}
-
-// gradientText 逐字符横向渐变：第 x 个字符取 from→to 插值色（按显示列计 x）。
-// 字形全部为单列宽块元素，无需处理宽字符。
-func gradientText(s, from, to string) string {
-	w := ansi.StringWidth(s)
-	if w <= 1 {
-		return s
-	}
-	var b strings.Builder
-	x := 0
-	for _, r := range s {
-		b.WriteString(colorText(lipgloss.Color(hexLerp(from, to, float64(x)/float64(w-1))), string(r)))
-		x += lipgloss.Width(string(r))
-	}
-	return b.String()
 }
 
 // ---------- 字符串拼版辅助（通用，不绑定 banner） ----------
@@ -270,11 +270,8 @@ func clampWidth(s string, w int) string {
 	return s
 }
 
-// composeBanner 组装启动横幅文本（StartupInfo 就绪后调用一次）。
-// 横幅是"死文本"：写入后随对话滚动、resize 不重排（viewport SoftWrap=false
-// 只横向裁切不换行，超宽部分被裁）——启动横幅本就是一次性历史记录。
+// composeBanner 组装启动横幅文本（StartupInfo 就绪后首轮组装，resize 时按新宽重排）。
 func composeBanner(infoLines []string, width int) string {
 	b := newBanner(infoLines)
-	//banner 与输入框之间只留 1 行空行（对齐 Claude Code 的紧凑观感）
 	return "\n" + b.compose(width) + "\n\n"
 }

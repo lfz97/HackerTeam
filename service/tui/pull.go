@@ -33,6 +33,7 @@ type pullState struct {
 	lastFatal     *wireFatal
 	view          string      // 最近一次重组的视图全文（帧恒携带，重复帧交给框架去重）
 	spans         []blockSpan // 视图的可折叠块行号索引（与 view 同源同帧）
+	todo          string      // 最近一次重组提取的 TodoBar 渲染结果（空串=无清单）
 	expandVer     uint64      // 产出 view/spans 那次重组起点的展开状态版本
 	width         int         // 本轮重组用的组件宽度（glamour 按此换行）
 }
@@ -139,7 +140,7 @@ func (t *TUI) pullOnce(w int) (frameMsg, bool) {
 		view:      st.view,
 		spans:     st.spans,
 		expandVer: st.expandVer,
-		todo:      todoLines(t.fetchTodoText()),
+		todo:      st.todo,
 		notice:    notice,
 		running:   rs.Running,
 		fatal:     rs.Fatal,

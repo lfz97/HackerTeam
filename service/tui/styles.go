@@ -214,29 +214,24 @@ func noticeSub(text string) string {
 
 // ── todo 清单栏 ─────────────────────────────────────────
 
-// todoLines 把 TodoBar 的多行纯文本逐行上色：
-// [TODO] 头行与 (N done) 计数行弱化、◐ 进行中 info 色、☐ 待办正文色。
-// ANSI 输出下方括号是字面量，无需转义。
-func todoLines(text string) string {
-	colorOf := func(line string) color.Color {
-		if strings.HasPrefix(line, "◐ ") {
-			return cInfo
-		} else if strings.HasPrefix(line, "☐ ") {
-			return cFgBase
-		} else { // [TODO] 头行、计数行
-			return cFgMuted
-		}
+// todoCompletedLine 已完成清单行：弱绿 ✓ 符号 + 弱化灰删除线正文（符号不划线更清晰）。
+func todoCompletedLine(text string) string {
+	const prefix = "✓ "
+	if !strings.HasPrefix(text, prefix) {
+		return strikeText(cFgMuted, text)
 	}
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		lines[i] = colorText(colorOf(line), line)
-	}
-	return strings.Join(lines, "\n")
+	body := strings.TrimPrefix(text, prefix)
+	return colorText(cSuccessSubtle, "✓") + " " + strikeText(cFgMuted, body)
 }
 
 // colorText 前景色包装。
 func colorText(c color.Color, text string) string {
 	return lipgloss.NewStyle().Foreground(c).Render(text)
+}
+
+// strikeText 前景色 + 删除线包装。
+func strikeText(c color.Color, text string) string {
+	return lipgloss.NewStyle().Foreground(c).Strikethrough(true).Render(text)
 }
 
 // ── diff 条纹（add/del 行底色）────────────────────────────

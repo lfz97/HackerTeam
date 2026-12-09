@@ -14,6 +14,7 @@ model:
   httptimeout: 3600
   show_reasoning: true
   vision: false
+  max_view_images: 100  # 请求视图最多保留的图片数（超出丢最旧）；单轮投递也以此为上限，0 表示不限制
 
 observability:
   service: "langfuse"

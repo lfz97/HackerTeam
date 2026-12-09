@@ -42,45 +42,129 @@ func TestEnqueueViewImageRequiresActiveRun(t *testing.T) {
 	}
 }
 
-func TestEnqueueViewImageRefundsBudgetOnFailure(t *testing.T) {
-	fake := newFakeManagedRunner()
-	fake.steerErr = errors.New("runner: request id not running")
-	e := newDirectSubmitEngine(fake)
-	e.setCurRequestID("req-1")
-
-	for i := 0; i < maxViewDeliveries; i++ {
-		msg := model.NewUserMessage(ViewMarkerPrefix + "1 image")
-		if err := e.enqueueViewImage(msg); err == nil {
-			t.Fatalf("attempt %d must surface the runner error", i)
-		}
-	}
-	fake.steerErr = nil
-	if err := e.enqueueViewImage(model.NewUserMessage(ViewMarkerPrefix + "1 image")); err != nil {
-		t.Fatalf("budget must be intact after failed attempts: %v", err)
-	}
+func setViewLimit(e *Engine, limit int) {
+	e.config.replace(&config.Config{Model: config.Model{MaxViewImages: &limit}})
 }
 
-func TestViewSteerBudgetResetsPerRequest(t *testing.T) {
+func TestEnqueueViewImageUsesConfiguredLimit(t *testing.T) {
 	fake := newFakeManagedRunner()
 	e := newDirectSubmitEngine(fake)
 	e.setCurRequestID("req-1")
+	setViewLimit(e, 3)
 
-	for i := 0; i < maxViewDeliveries; i++ {
-		if err := e.enqueueViewImage(model.NewUserMessage(ViewMarkerPrefix + "1 image")); err != nil {
+	for i := 0; i < 3; i++ {
+		msg := model.NewUserMessage(ViewMarkerPrefix + "1 image")
+		if err := e.enqueueViewImage(msg); err != nil {
 			t.Fatalf("delivery %d: %v", i, err)
 		}
 	}
 	if err := e.enqueueViewImage(model.NewUserMessage(ViewMarkerPrefix + "1 image")); err == nil {
-		t.Fatalf("delivery beyond max %d must be refused", maxViewDeliveries)
+		t.Fatal("delivery beyond the configured limit must be refused")
 	}
 
 	e.setCurRequestID("req-2")
 	if err := e.enqueueViewImage(model.NewUserMessage(ViewMarkerPrefix + "1 image")); err != nil {
 		t.Fatalf("new request must start with a fresh budget: %v", err)
 	}
-	ids, _ := fake.steerSnapshot()
-	if last := ids[len(ids)-1]; last != "req-2" {
-		t.Fatalf("last request id = %q, want req-2", last)
+}
+
+func TestEnqueueViewImageDefaultLimit(t *testing.T) {
+	fake := newFakeManagedRunner()
+	e := newDirectSubmitEngine(fake) // config 未配置 MaxViewImages，回退默认值
+	e.setCurRequestID("req-1")
+
+	for i := 0; i < config.DefaultMaxViewImages; i++ {
+		if err := e.enqueueViewImage(model.NewUserMessage(ViewMarkerPrefix + "1 image")); err != nil {
+			t.Fatalf("delivery %d: %v", i, err)
+		}
+	}
+	if err := e.enqueueViewImage(model.NewUserMessage(ViewMarkerPrefix + "1 image")); err == nil {
+		t.Fatalf("delivery beyond default max %d must be refused", config.DefaultMaxViewImages)
+	}
+}
+
+func TestEnqueueViewImageZeroLimitIsUnlimited(t *testing.T) {
+	fake := newFakeManagedRunner()
+	e := newDirectSubmitEngine(fake)
+	e.setCurRequestID("req-1")
+	setViewLimit(e, 0)
+
+	const deliveries = 64
+	for i := 0; i < deliveries; i++ {
+		if err := e.enqueueViewImage(model.NewUserMessage(ViewMarkerPrefix + "1 image")); err != nil {
+			t.Fatalf("delivery %d: %v", i, err)
+		}
+	}
+}
+
+func TestEnqueueViewImageRefundsBudgetOnFailure(t *testing.T) {
+	fake := newFakeManagedRunner()
+	fake.steerErr = errors.New("runner: request id not running")
+	e := newDirectSubmitEngine(fake)
+	e.setCurRequestID("req-1")
+	setViewLimit(e, 2)
+
+	for i := 0; i < 2; i++ {
+		msg := model.NewUserMessage(ViewMarkerPrefix + "1 image")
+		if err := e.enqueueViewImage(msg); err == nil {
+			t.Fatalf("attempt %d must surface the runner error", i)
+		}
+	}
+	fake.steerErr = nil
+	for i := 0; i < 2; i++ {
+		if err := e.enqueueViewImage(model.NewUserMessage(ViewMarkerPrefix + "1 image")); err != nil {
+			t.Fatalf("budget must be intact after failed attempts (delivery %d): %v", i, err)
+		}
+	}
+	if err := e.enqueueViewImage(model.NewUserMessage(ViewMarkerPrefix + "1 image")); err == nil {
+		t.Fatal("delivery beyond the configured limit must be refused")
+	}
+}
+
+func TestTrimViewImagesKeepsNewest(t *testing.T) {
+	var messages []model.Message
+	for i := 0; i < 5; i++ {
+		msg := model.NewUserMessage(ViewMarkerPrefix + "1 image")
+		msg.AddImageData([]byte{byte(i)}, "auto", "png")
+		messages = append(messages, msg)
+	}
+
+	if dropped := trimViewImages(messages, 3); dropped != 2 {
+		t.Fatalf("dropped = %d, want 2", dropped)
+	}
+	for i, msg := range messages {
+		images, notices := 0, 0
+		for _, p := range msg.ContentParts {
+			switch {
+			case p.Type == model.ContentTypeImage && p.Image != nil:
+				images++
+			case p.Type == model.ContentTypeText && p.Text != nil:
+				notices++
+			}
+		}
+		wantImages, wantNotices := 0, 0
+		if i >= 2 {
+			wantImages = 1
+		} else {
+			wantNotices = 1
+		}
+		if images != wantImages || notices != wantNotices {
+			t.Fatalf("message %d: images=%d notices=%d, want images=%d notices=%d",
+				i, images, notices, wantImages, wantNotices)
+		}
+	}
+}
+
+func TestTrimViewImagesUnlimited(t *testing.T) {
+	msg := model.NewUserMessage(ViewMarkerPrefix + "1 image")
+	msg.AddImageData([]byte("png"), "auto", "png")
+	messages := []model.Message{msg}
+
+	if dropped := trimViewImages(messages, 0); dropped != 0 {
+		t.Fatalf("dropped = %d, want 0 for unlimited", dropped)
+	}
+	if len(messages[0].ContentParts) != 1 || messages[0].ContentParts[0].Type != model.ContentTypeImage {
+		t.Fatalf("unlimited must not trim: %+v", messages[0].ContentParts)
 	}
 }
 

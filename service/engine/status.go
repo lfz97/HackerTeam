@@ -48,6 +48,8 @@ func (e *Engine) beforeModelStatus(spec agentSpec) llmagent.Option {
 
 			// 必须追加在消息末尾（并关闭 openai.WithOptimizeForCache 重排），避免动态状态破坏前缀缓存；不写入 session
 			args.Request.Messages = append(args.Request.Messages, model.NewSystemMessage(status))
+			// 按配置裁剪请求视图图片（保留最新 N 张），防止跨轮累积超过 provider 的图片上限
+			trimViewImages(args.Request.Messages, e.viewImageLimit())
 			return nil, nil
 		},
 	)

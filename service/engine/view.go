@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"HackerTeam/service/engine/config"
 	"HackerTeam/service/engine/tools/functions"
 
 	"trpc.group/trpc-go/trpc-agent-go/model"
@@ -15,8 +16,59 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
-// maxViewDeliveries 限制单轮通过 steer 投递的图片消息上限，防止模型无限循环看图。
-const maxViewDeliveries = 8
+// viewImageLimit 返回当前配置的图片上限；未配置 config 时回退默认值。
+func (e *Engine) viewImageLimit() int {
+	if cfg := e.config.snapshot(); cfg != nil {
+		return cfg.Model.MaxViewImagesLimit()
+	}
+	return config.DefaultMaxViewImages
+}
+
+// trimViewImages 把请求视图中的图片裁剪到最多 limit 张：保留最新的，丢弃最旧的图片 part
+// 并替换为文本占位，保证整个 request（含历史消息）不会超过 provider 的图片上限。
+// limit <= 0 表示不限制。返回被丢弃的图片数。
+func trimViewImages(messages []model.Message, limit int) int {
+	if limit <= 0 {
+		return 0
+	}
+	total := 0
+	for i := range messages {
+		for _, p := range messages[i].ContentParts {
+			if p.Type == model.ContentTypeImage && p.Image != nil {
+				total++
+			}
+		}
+	}
+	if total <= limit {
+		return 0
+	}
+
+	drop := total - limit
+	dropped := 0
+	for i := range messages {
+		parts := messages[i].ContentParts
+		if len(parts) == 0 {
+			continue
+		}
+		kept := make([]model.ContentPart, 0, len(parts))
+		removed := 0
+		for _, p := range parts {
+			if drop > 0 && p.Type == model.ContentTypeImage && p.Image != nil {
+				drop--
+				removed++
+				continue
+			}
+			kept = append(kept, p)
+		}
+		if removed > 0 {
+			notice := fmt.Sprintf("[%d earlier image(s) omitted: request image budget max_view_images=%d]", removed, limit)
+			kept = append(kept, model.ContentPart{Type: model.ContentTypeText, Text: &notice})
+			messages[i].ContentParts = kept
+			dropped += removed
+		}
+	}
+	return dropped
+}
 
 // ViewMarkerPrefix 标识引擎通过 steer 注入的看图 user 消息前缀，UI 日志与记忆检索须跳过。
 const ViewMarkerPrefix = "[view] attached "
@@ -56,15 +108,18 @@ type viewSteer struct {
 	delivered int
 }
 
-// take 扣减本轮图片投递名额，requestID 变更时重置计数。
-func (v *viewSteer) take(requestID string) bool {
+// take 扣减本轮图片投递名额，requestID 变更时重置计数；limit <= 0 表示不限制。
+func (v *viewSteer) take(requestID string, limit int) bool {
+	if limit <= 0 {
+		return true
+	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.requestID != requestID {
 		v.requestID = requestID
 		v.delivered = 0
 	}
-	if v.delivered >= maxViewDeliveries {
+	if v.delivered >= limit {
 		return false
 	}
 	v.delivered++
@@ -89,8 +144,9 @@ func (e *Engine) enqueueViewImage(message model.Message) error {
 	if (*e).AgentRunner_p == nil {
 		return errors.New("runner is not ready")
 	}
-	if !e.view.take(requestID) {
-		return fmt.Errorf("too many image deliveries in this turn (max %d)", maxViewDeliveries)
+	limit := e.viewImageLimit()
+	if !e.view.take(requestID, limit) {
+		return fmt.Errorf("too many image deliveries in this turn (max %d)", limit)
 	}
 	if err := runner.EnqueueUserMessage(
 		(*e).AgentRunner_p.Runner,

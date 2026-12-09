@@ -79,7 +79,7 @@ func TestComposeViewTracksTodoWithStrikethroughAndCollapsesOnUserPrompt(t *testi
 		t.Fatalf("expected SGR strikethrough sequence for completed item, got %q", frame.todo)
 	}
 	plain := ansi.Strip(frame.todo)
-	for _, want := range []string{"[TODO]", "✓ 读取配置", "◐ 正在修复渲染", "(1 done)"} {
+	for _, want := range []string{"│ Tasks", "1/2", "│ ✓ 读取配置", "│ ◉ 正在修复渲染"} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("missing %q in todo bar:\n%s", want, plain)
 		}
@@ -95,7 +95,7 @@ func TestComposeViewTracksTodoWithStrikethroughAndCollapsesOnUserPrompt(t *testi
 	tu.pull.width = 80
 	_, _ = tu.composeView(tu.pull)
 	plainDone := ansi.Strip(tu.pull.todo)
-	for _, want := range []string{"✓ 读取配置", "✓ 修复渲染", "(2 done)"} {
+	for _, want := range []string{"│ ✓ Tasks", "2/2", "│ ✓ 读取配置", "│ ✓ 修复渲染"} {
 		if !strings.Contains(plainDone, want) {
 			t.Fatalf("all-done todo should stay visible until user prompt, missing %q:\n%s", want, plainDone)
 		}
@@ -120,7 +120,7 @@ func TestComposeViewKeepsIncompleteTodoAcrossFollowUpUserPromptAndClearsOnNew(t 
 	tu.pull.width = 80
 	_, _ = tu.composeView(tu.pull)
 	plain := ansi.Strip(tu.pull.todo)
-	if !strings.Contains(plain, "✓ 已完成A") || !strings.Contains(plain, "◐ 正在B") {
+	if !strings.Contains(plain, "│ ✓ 已完成A") || !strings.Contains(plain, "│ ◉ 正在B") {
 		t.Fatalf("unfinished todo list should remain visible across follow-up prompt:\n%s", plain)
 	}
 
@@ -146,8 +146,8 @@ func TestRenderTodoBarCapsItemsAndFitsWidth(t *testing.T) {
 	}
 	out := renderTodoBar(items, 36)
 	lines := strings.Split(out, "\n")
-	if len(lines) != 10 {
-		t.Fatalf("expected 10 lines (header + 8 capped items + summary), got %d:\n%s", len(lines), ansi.Strip(out))
+	if len(lines) != 9 {
+		t.Fatalf("expected 9 lines (header + 8 capped items), got %d:\n%s", len(lines), ansi.Strip(out))
 	}
 	for i, ln := range lines {
 		if w := ansi.StringWidth(ln); w > 36 {
@@ -155,9 +155,52 @@ func TestRenderTodoBarCapsItemsAndFitsWidth(t *testing.T) {
 		}
 	}
 	plain := ansi.Strip(out)
-	for _, want := range []string{"✓ d2", "✓ d3", "◐ active", "☐ p5", "(1 more · 3 done)"} {
+	for _, want := range []string{"│ Tasks", "3/10 · +1 more", "│ ✓ d2", "│ ✓ d3", "│ ◉ active", "│ ○ p5"} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("missing %q in capped todo bar:\n%s", want, plain)
+		}
+	}
+	for _, omit := range []string{"d1", "p6"} {
+		if strings.Contains(plain, omit) {
+			t.Errorf("unexpected capped item %q in todo bar:\n%s", omit, plain)
+		}
+	}
+}
+
+func TestRenderTodoBarNarrowWidthsAndProgressBar(t *testing.T) {
+	items := []todoItem{
+		{Content: "清理公网暴露面并对齐杭州节点台账", ActiveForm: "清理公网暴露面", Status: todoStatusCompleted},
+		{Content: "验证ALB与NLB托管EIP可见性", ActiveForm: "正在验证EIP可见性", Status: todoStatusInProgress},
+		{Content: "铺全量并扩展到其他区域租户", ActiveForm: "铺全量", Status: todoStatusPending},
+	}
+
+	for _, w := range []int{24, 12, 4, 2, 1} {
+		out := renderTodoBar(items, w)
+		for i, ln := range strings.Split(out, "\n") {
+			if got := ansi.StringWidth(ln); got > w {
+				t.Errorf("w=%d line %d overflows (%d): %q", w, i, got, ansi.Strip(ln))
+			}
+		}
+	}
+
+	compactPlain := ansi.Strip(renderTodoBar(items, 20))
+	if !strings.Contains(compactPlain, "│ Tasks  1/3") {
+		t.Errorf("expected compact header without progress bar at w=20, got:\n%s", compactPlain)
+	}
+
+	cases := []struct {
+		done, total int
+		want        string
+	}{
+		{0, 10, "────────"},
+		{1, 20, "━───────"},
+		{9, 10, "━━━━━━━─"},
+		{3, 3, "━━━━━━━━"},
+	}
+	for _, tc := range cases {
+		got := ansi.Strip(renderTodoProgressBar(tc.done, tc.total, 8))
+		if got != tc.want {
+			t.Errorf("progress(%d/%d) = %q, want %q", tc.done, tc.total, got, tc.want)
 		}
 	}
 }

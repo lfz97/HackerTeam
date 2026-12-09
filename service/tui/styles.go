@@ -154,22 +154,42 @@ func noticeSub(text string) string {
 	return colorText(cFgMuted, text)
 }
 
-// todoCompletedLine 渲染带绿色对勾与灰删除线的已完成清单项。
-func todoCompletedLine(text string) string {
-	const prefix = "✓ "
-	if !strings.HasPrefix(text, prefix) {
-		return strikeText(cFgMuted, text)
+const todoBarFrameW = 2 // 左竖线 1 列 + 左内边距 1 列
+
+// todoBarBox 生成 TodoBar 容器样式（左竖线对齐输入框与消息流，全完成时切为绿色）。
+func todoBarBox(allDone bool) lipgloss.Style {
+	borderColor := cFgMostSubtle
+	if allDone {
+		borderColor = cSuccessSubtle
 	}
-	body := strings.TrimPrefix(text, prefix)
-	return colorText(cSuccessSubtle, "✓") + " " + strikeText(cFgMuted, body)
+	return lipgloss.NewStyle().
+		PaddingLeft(1).
+		BorderLeft(true).
+		BorderStyle(lipgloss.NormalBorder()).
+		BorderForeground(borderColor)
+}
+
+// todoStyledLine 渲染带独立图标色与正文样式的单行文本。
+func todoStyledLine(icon string, iconColor color.Color, body string, bodyColor color.Color, bold, strike bool) string {
+	s := lipgloss.NewStyle().Foreground(bodyColor)
+	if bold {
+		s = s.Bold(true)
+	}
+	if strike {
+		s = s.Strikethrough(true)
+	}
+	if icon == "" {
+		return s.Render(body)
+	}
+	return colorText(iconColor, icon) + " " + s.Render(body)
 }
 
 func colorText(c color.Color, text string) string {
 	return lipgloss.NewStyle().Foreground(c).Render(text)
 }
 
-func strikeText(c color.Color, text string) string {
-	return lipgloss.NewStyle().Foreground(c).Strikethrough(true).Render(text)
+func boldText(c color.Color, text string) string {
+	return lipgloss.NewStyle().Foreground(c).Bold(true).Render(text)
 }
 
 // diffKindBg 返回 add/del 行的行号列与内容列条纹底色。

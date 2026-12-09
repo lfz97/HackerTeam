@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
+	"image/color"
 	"io"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 const (
 	todoWriteToolName = "todo_write"
 	todoBarMaxVisible = 8 // 与引擎保留上限一致，防长清单挤扁视口
+	todoProgressBarW  = 8 // 头部紧凑进度条宽度
 )
 
 const (
@@ -128,47 +130,102 @@ func allTodosCompleted(items []todoItem) bool {
 	return true
 }
 
-// renderTodoBar 将待办清单渲染为带宽度裁剪的 TodoBar 多行文本（w<=0 不裁剪）。
+type todoLineStyle struct {
+	icon      string
+	iconColor color.Color
+	bodyColor color.Color
+	bold      bool
+	strike    bool
+}
+
+var todoLineStyles = map[string]todoLineStyle{
+	todoStatusInProgress: {icon: "◉", iconColor: cInfo, bodyColor: cFgBase, bold: true},
+	todoStatusPending:    {icon: "○", iconColor: cFgMuted, bodyColor: cFgSubtle},
+	todoStatusCompleted:  {icon: "✓", iconColor: cSuccessSubtle, bodyColor: cFgMuted, strike: true},
+}
+
+// renderTodoBar 将待办清单渲染为左竖线对齐、带紧凑进度头的限高限宽文本。
 func renderTodoBar(items []todoItem, w int) string {
 	if len(items) == 0 {
 		return ""
 	}
 	selected, hiddenPending, totalCompleted := selectTodoIndices(items)
-	lines := []string{colorText(cFgMuted, clampTodoLine("[TODO]", w))}
 
+	framed := w <= 0 || w > todoBarFrameW
+	innerW := w
+	if framed && w > 0 {
+		innerW = w - todoBarFrameW
+	}
+
+	itemLines := make([]string, 0, min(len(items), todoBarMaxVisible))
 	for i, it := range items {
 		if !selected[i] {
 			continue
 		}
-		switch it.Status {
-		case todoStatusInProgress:
-			label := compactLine(it.ActiveForm)
-			if label == "" {
-				label = compactLine(it.Content)
-			}
-			lines = append(lines, colorText(cInfo, clampTodoLine("◐ "+label, w)))
-		case todoStatusPending:
-			label := compactLine(it.Content)
-			lines = append(lines, colorText(cFgBase, clampTodoLine("☐ "+label, w)))
-		case todoStatusCompleted:
-			lines = append(lines, formatCompletedTodo(it.Content, w))
+		if line, ok := formatTodoItemLine(it, innerW); ok {
+			itemLines = append(itemLines, line)
 		}
 	}
-
-	var counts []string
-	if hiddenPending > 0 {
-		counts = append(counts, fmt.Sprintf("%d more", hiddenPending))
-	}
-	if totalCompleted > 0 {
-		counts = append(counts, fmt.Sprintf("%d done", totalCompleted))
-	}
-	if len(counts) > 0 {
-		lines = append(lines, colorText(cFgMuted, clampTodoLine("("+strings.Join(counts, " · ")+")", w)))
-	}
-	if len(lines) == 1 {
+	if len(itemLines) == 0 {
 		return ""
 	}
-	return strings.Join(lines, "\n")
+
+	allDone := allTodosCompleted(items)
+	header := renderTodoHeader(len(items), totalCompleted, hiddenPending, allDone, innerW)
+	body := strings.Join(append([]string{header}, itemLines...), "\n")
+	if !framed {
+		return body
+	}
+	return todoBarBox(allDone).Render(body)
+}
+
+func renderTodoHeader(total, completed, hiddenPending int, allDone bool, innerW int) string {
+	titlePlain := "Tasks"
+	titleStyled := boldText(cFgSubtle, titlePlain)
+	countColor := cFgMuted
+	if allDone {
+		titlePlain = "✓ Tasks"
+		titleStyled = colorText(cSuccessSubtle, "✓") + " " + boldText(cSuccessSubtle, "Tasks")
+		countColor = cSuccessSubtle
+	}
+
+	countPlain := fmt.Sprintf("%d/%d", completed, total)
+	if hiddenPending > 0 {
+		countPlain += fmt.Sprintf(" · +%d more", hiddenPending)
+	}
+	countStyled := colorText(countColor, countPlain)
+
+	fullW := ansi.StringWidth(titlePlain) + 2 + todoProgressBarW + 2 + ansi.StringWidth(countPlain)
+	if innerW <= 0 || fullW <= innerW {
+		bar := renderTodoProgressBar(completed, total, todoProgressBarW)
+		return titleStyled + "  " + bar + "  " + countStyled
+	}
+	compactW := ansi.StringWidth(titlePlain) + 2 + ansi.StringWidth(countPlain)
+	if compactW <= innerW {
+		return titleStyled + "  " + countStyled
+	}
+	return colorText(countColor, ansi.Truncate(titlePlain+"  "+countPlain, innerW, "…"))
+}
+
+func renderTodoProgressBar(completed, total, barW int) string {
+	filled := 0
+	if total > 0 {
+		filled = (completed * barW) / total
+		if completed > 0 && filled == 0 {
+			filled = 1
+		}
+		if completed < total && filled >= barW {
+			filled = barW - 1
+		}
+	}
+	var sb strings.Builder
+	if filled > 0 {
+		sb.WriteString(colorText(cSuccessSubtle, strings.Repeat("━", filled)))
+	}
+	if rem := barW - filled; rem > 0 {
+		sb.WriteString(colorText(cFgMostSubtle, strings.Repeat("─", rem)))
+	}
+	return sb.String()
 }
 
 // selectTodoIndices 超出上限时优先保留进行中、最近完成及待办条目并保持原序。
@@ -225,21 +282,25 @@ func selectTodoIndices(items []todoItem) (selected []bool, hiddenPending, totalC
 	return selected, hiddenPending, totalCompleted
 }
 
-func clampTodoLine(s string, w int) string {
-	s = compactLine(s)
-	if w > 0 {
-		return ansi.Truncate(s, w, "…")
+func formatTodoItemLine(it todoItem, innerW int) (string, bool) {
+	st, ok := todoLineStyles[it.Status]
+	if !ok {
+		return "", false
 	}
-	return s
-}
-
-func formatCompletedTodo(label string, w int) string {
-	line := compactLine(label)
-	if w > 0 {
-		if w <= 2 {
-			return strikeText(cFgMuted, ansi.Truncate("✓ "+line, w, "…"))
+	label := compactLine(it.Content)
+	if it.Status == todoStatusInProgress {
+		if active := compactLine(it.ActiveForm); active != "" {
+			label = active
 		}
-		line = ansi.Truncate(line, w-2, "…")
 	}
-	return todoCompletedLine("✓ " + line)
+	prefix := st.icon + " "
+	prefixW := ansi.StringWidth(prefix)
+	if innerW > 0 {
+		if innerW <= prefixW {
+			text := ansi.Truncate(prefix+label, innerW, "…")
+			return todoStyledLine("", nil, text, st.bodyColor, st.bold, st.strike), true
+		}
+		label = ansi.Truncate(label, innerW-prefixW, "…")
+	}
+	return todoStyledLine(st.icon, st.iconColor, label, st.bodyColor, st.bold, st.strike), true
 }

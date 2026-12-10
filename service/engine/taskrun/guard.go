@@ -34,6 +34,7 @@ func (m *Manager) AfterModelGuard(
 		return nil, false
 	}
 	rsp := args.Response
+	// 只拦截无后续工具调用的终态文本回复；流式增量块与工具调用轮正常放行，不干扰主 Agent 并发执行
 	if rsp.IsPartial || rsp.IsToolCallResponse() || !rsp.IsFinalResponse() {
 		return nil, false
 	}
@@ -43,6 +44,7 @@ func (m *Manager) AfterModelGuard(
 		return nil, false
 	}
 
+	// 若连续多次阻塞等待仍无任何 Worker 推进，放开本次终态以免死循环空转
 	if zeroProgressCount(inv) >= maxZeroProgressRetries {
 		inv.SetState(guardZeroProgressKey, 0)
 		return nil, false
@@ -58,9 +60,11 @@ func (m *Manager) AfterModelGuard(
 		return nil, false
 	}
 
+	// 登记待等待标记，交由下一轮 BeforeModel 开头处的 BeforeModelWait 阻塞等到 Worker 完成
 	inv.SetState(guardPendingWaitKey, true)
 	inv.SetState(guardPendingRunIDsKey, ids)
 	return &model.AfterModelResult{
+		// 返回 Done=false 且清空 Choices，阻止 llmflow 退出事件循环并压掉早产回复正文
 		CustomResponse: blockedControlResponse(rsp),
 	}, true
 }
@@ -71,6 +75,7 @@ func (m *Manager) BeforeModelWait(ctx context.Context, inv *agent.Invocation) (b
 	if m == nil || m.controller == nil || inv == nil || inv.Session == nil {
 		return false, nil
 	}
+	// 仅在上一轮被 AfterModelGuard 拦截过时才阻塞；正常工具调用并发轮次直接放行
 	pending, _ := inv.GetState(guardPendingWaitKey)
 	shouldWait, _ := pending.(bool)
 	if !shouldWait {
@@ -102,6 +107,7 @@ func (m *Manager) BeforeModelWait(ctx context.Context, inv *agent.Invocation) (b
 		return false, nil
 	}
 
+	// 真正挂起当前 BeforeModel：阻塞至至少一个在途 Worker 进入终态，或上层 ctx 被取消（如 ESC 中断）
 	waitErr := m.waitAny(ctx, stillRunning)
 	if ctx.Err() != nil {
 		return true, ctx.Err()
@@ -172,6 +178,7 @@ func (m *Manager) splitTerminalRuns(ctx context.Context, ids []string) (finished
 	return finished, stillRunning
 }
 
+// waitAny 并发等待 runIDs 中的任意一个进入终态；一旦首个完成或外层 ctx 取消，立即取消其余等待并收回 goroutine。
 func (m *Manager) waitAny(ctx context.Context, runIDs []string) error {
 	if len(runIDs) == 0 {
 		return nil
@@ -216,6 +223,7 @@ func (m *Manager) waitAny(ctx context.Context, runIDs []string) error {
 	return firstErr
 }
 
+// blockedControlResponse 构造控制用响应：将 Done 置为 false 且清空 Choices，复用框架 goal 机制让事件循环进入下一轮。
 func blockedControlResponse(src *model.Response) *model.Response {
 	if src == nil {
 		return &model.Response{Done: false}

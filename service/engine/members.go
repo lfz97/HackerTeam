@@ -36,7 +36,6 @@ type agentSpec struct {
 	withFlight bool
 	withGoal   bool // 仅 Operator 持有会话级 Goal
 
-	preloadMemory int
 	summaryToUser bool // 摘要注入 user 消息，避免与 system prompt 中的 SOP 冲突
 
 	withView bool // 仅 Operator 且开启 vision 时注册，Worker 无延续对话可接收图片 steer 消息
@@ -80,9 +79,6 @@ func (e *Engine) buildAgent(spec agentSpec, modelConfig config.Model) (*llmagent
 	if spec.summaryToUser {
 		opts = append(opts, llmagent.WithSessionSummaryInjectionMode(llmagent.SessionSummaryInjectionUser))
 	}
-	if spec.preloadMemory > 0 {
-		opts = append(opts, llmagent.WithPreloadMemory(spec.preloadMemory))
-	}
 	if (*e).skillsRepo != nil {
 		opts = append(opts,
 			llmagent.WithSkills((*e).skillsRepo),
@@ -119,23 +115,22 @@ func (e *Engine) initOperator() (*llmagent.LLMAgent, error) {
 		extra = append(extra, (*e).SqliteMemoryService.Tools()...)
 	}
 	extra = append(extra, functionTools.GetTodoTools()...)
-	if (*e).taskTools != nil {
-		extra = append(extra, (*e).taskTools.All()...)
+	if (*e).tasks != nil {
+		extra = append(extra, (*e).tasks.Tools()...)
 	}
 	if modelConfig.Vision {
 		extra = append(extra, functionTools.GetViewImageTools()...)
 	}
 	return e.buildAgent(agentSpec{
-		name:          operatorName,
-		promptPath:    "prompts/agents/operator.md",
-		description:   "Operator — owns the engagement and its outcomes: works hands-on, dispatches self-contained sub-questions to stateless Workers, and verifies what they return. Talks to the user.",
-		extraTools:    extra,
-		withTodo:      true,
-		withMemory:    true,
-		withFlight:    true,
-		withGoal:      true,
-		withView:      modelConfig.Vision,
-		preloadMemory: 10,
+		name:        operatorName,
+		promptPath:  "prompts/agents/operator.md",
+		description: "Operator — owns the engagement and its outcomes: works hands-on, dispatches self-contained sub-questions to stateless Workers, and verifies what they return. Talks to the user.",
+		extraTools:  extra,
+		withTodo:    true,
+		withMemory:  true,
+		withFlight:  true,
+		withGoal:    true,
+		withView:    modelConfig.Vision,
 	}, modelConfig)
 }
 

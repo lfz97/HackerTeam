@@ -13,16 +13,15 @@ import (
 	"HackerTeam/service/engine/config"
 	"HackerTeam/service/engine/observability"
 	"github.com/google/uuid"
+	"HackerTeam/service/engine/taskrun"
 	"trpc.group/trpc-go/trpc-agent-go/agent/extension/goal"
 	"trpc.group/trpc-go/trpc-agent-go/agent/llmagent"
-	"trpc.group/trpc-go/trpc-agent-go/agent/taskrun/inprocess"
 	"trpc.group/trpc-go/trpc-agent-go/log"
 	"trpc.group/trpc-go/trpc-agent-go/memory"
 	"trpc.group/trpc-go/trpc-agent-go/runner"
 	"trpc.group/trpc-go/trpc-agent-go/session"
 	"trpc.group/trpc-go/trpc-agent-go/skill"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
-	"trpc.group/trpc-go/trpc-agent-go/tool/taskrun"
 )
 
 type Agentrunner struct {
@@ -77,8 +76,7 @@ type Engine struct {
 	// 由 reload 在主 goroutine 构造后原子发布，taskrun 工厂只读它以避免并发构建
 	worker atomic.Pointer[llmagent.LLMAgent]
 
-	taskService *inprocess.Service
-	taskTools   *taskrun.Tools
+	tasks *taskrun.Manager
 
 	SkillsFolderPath string
 
@@ -167,12 +165,11 @@ func (e *Engine) flush() error {
 
 // releaseRuntime 按依赖逆序释放当前运行时资产（nil 安全）。
 func (e *Engine) releaseRuntime() {
-	// 按 taskService → runner → MCP → localexec 逆序释放，确保在跑 Worker 先退出再关闭工具资源
-	if e.taskService != nil {
-		e.taskService.Close()
-		e.taskService = nil
+	// 按 tasks → runner → MCP → localexec 逆序释放，确保在跑 Worker 先退出再关闭工具资源
+	if e.tasks != nil {
+		e.tasks.Close()
+		e.tasks = nil
 	}
-	e.taskTools = nil
 	if e.AgentRunner_p != nil {
 		(*e.AgentRunner_p).Runner.Close()
 		e.AgentRunner_p = nil
@@ -259,9 +256,9 @@ func (e *Engine) absorb(env *BootEnv) {
 
 // Shutdown 在退出前逆序关闭后台任务、Runner、MCP、localexec 与可观测服务。
 func (e *Engine) Shutdown() {
-	// 不加 running 守卫，确保任务运行中退出也能按 taskService → runner → MCP → localexec 逆序清理子进程
-	if (*e).taskService != nil {
-		(*e).taskService.Close()
+	// 不加 running 守卫，确保任务运行中退出也能按 tasks → runner → MCP → localexec 逆序清理子进程
+	if (*e).tasks != nil {
+		(*e).tasks.Close()
 	}
 	if (*e).AgentRunner_p != nil {
 		(*(*e).AgentRunner_p).Runner.Close()

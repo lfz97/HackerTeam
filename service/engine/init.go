@@ -6,13 +6,12 @@ import (
 	"errors"
 	"fmt"
 
+	"HackerTeam/service/engine/taskrun"
 	"HackerTeam/service/engine/tools/toolsets"
 	ag "trpc.group/trpc-go/trpc-agent-go/agent"
-	"trpc.group/trpc-go/trpc-agent-go/agent/taskrun/inprocess"
 	"trpc.group/trpc-go/trpc-agent-go/runner"
 	"trpc.group/trpc-go/trpc-agent-go/skill"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
-	"trpc.group/trpc-go/trpc-agent-go/tool/taskrun"
 )
 
 // newRunner 装配 Operator/Worker 工厂、ManagedRunner 与后台 taskrun 服务。
@@ -47,20 +46,12 @@ func (e *Engine) newRunner() error {
 		Stream: e.config.snapshot().Model.Stream,
 	}
 
-	// taskService 直接持有 runner，必须在 runner 创建之后构造
-	service, err := inprocess.NewService(Runner)
+	// taskrun Manager 直接持有 runner，必须在 runner 创建之后构造
+	tasks, err := taskrun.New(Runner, string(workerName), (*e).SessionService_p)
 	if err != nil {
-		return fmt.Errorf("failed to initialize task run service: %w", err)
+		return fmt.Errorf("failed to initialize task run manager: %w", err)
 	}
-	// 使用 Background ctx，防止单轮 turn 结束误杀后台在跑的 Worker
-	service.Start(context.Background())
-	tools := taskrun.NewTools(
-		service,
-		taskrun.WithDefaultAgentName(string(workerName)),
-		taskrun.WithSessionService((*e).SessionService_p),
-	)
-	(*e).taskService = service
-	(*e).taskTools = &tools
+	(*e).tasks = tasks
 	return nil
 }
 

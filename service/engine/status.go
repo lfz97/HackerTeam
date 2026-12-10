@@ -28,9 +28,18 @@ const (
 
 // beforeModelStatus 在模型调用前将动态状态栏作为 system 消息追加到请求末尾。
 func (e *Engine) beforeModelStatus(spec agentSpec) llmagent.Option {
+	return llmagent.WithModelCallbacks(e.modelCallbacksForSpec(spec))
+}
 
+func (e *Engine) modelCallbacksForSpec(spec agentSpec) *model.Callbacks {
 	modelCallbacks := model.NewCallbacks().RegisterBeforeModel(
 		func(ctx context.Context, args *model.BeforeModelArgs) (*model.BeforeModelResult, error) {
+			if spec.withFlight {
+				if err := e.beforeTaskRunWait(ctx); err != nil {
+					return nil, err
+				}
+			}
+
 			var status string
 			injectBaseStatus(ctx, &status)
 			if spec.withTodo {
@@ -48,12 +57,22 @@ func (e *Engine) beforeModelStatus(spec agentSpec) llmagent.Option {
 
 			// 必须追加在消息末尾（并关闭 openai.WithOptimizeForCache 重排），避免动态状态破坏前缀缓存；不写入 session
 			args.Request.Messages = append(args.Request.Messages, model.NewSystemMessage(status))
+			if spec.withFlight {
+				e.appendTaskRunNudge(ctx, args.Request)
+			}
 			// 按配置裁剪请求视图图片（保留最新 N 张），防止跨轮累积超过 provider 的图片上限
 			trimViewImages(args.Request.Messages, e.viewImageLimit())
 			return nil, nil
 		},
 	)
-	return llmagent.WithModelCallbacks(modelCallbacks)
+	if spec.withFlight {
+		modelCallbacks.RegisterAfterModel(
+			func(ctx context.Context, args *model.AfterModelArgs) (*model.AfterModelResult, error) {
+				return e.afterTaskRunGuard(ctx, args)
+			},
+		)
+	}
+	return modelCallbacks
 }
 
 // injectBaseStatus 注入时间、工作目录与内存使用状态。

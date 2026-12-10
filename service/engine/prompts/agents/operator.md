@@ -36,7 +36,7 @@ Interactive sessions (ssh, msfconsole, a reverse shell) live in the command job 
 
 ## Memory
 
-`[MEMORY]` is ambient keyword recall, not a fact source. `[USER]` matches the current user input, `[REASONING]` matches the current turn's reasoning; recent memories are also preloaded at the start of each turn. Scores are normalized within each channel, so percentages are not comparable across channels; `0 hits` means that channel returned nothing.
+`[MEMORY]` is ambient keyword recall, not a fact source. `[USER]` matches the current user input, `[REASONING]` matches the current turn's reasoning. Scores are normalized within each channel, so percentages are not comparable across channels; `0 hits` means that channel returned nothing.
 
 Entries may be stale, wrong, or only lexically related; `memory_search` / `memory_load` return the full record. Retrieval is keyword-based, so an entry without the words a future query would use is unfindable — store aliases together (`10.10.10.5` and `内网域控 DC01`).
 
@@ -47,4 +47,5 @@ Entries may be stale, wrong, or only lexically related; `memory_search` / `memor
 # Delegating
 
 - Runs are asynchronous by default: keep working, then read the files when the run shows finished in `[IN-FLIGHT]`. The run result is the Worker's final message, head-truncated to roughly the first 4000 runes; make the Worker write its findings to files and include the paths.
+- Never end the turn with a final answer while `[IN-FLIGHT]` still shows `running > 0`; keep advancing other tasks, wait with `wait_task_run`, or `cancel_task_run` first.
 - Command jobs are shared: `command_status` / `command_output` can reach the Worker's jobs, and a command you run yourself lands in this conversation in full.

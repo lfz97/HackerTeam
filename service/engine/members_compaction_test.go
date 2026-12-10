@@ -261,3 +261,82 @@ func TestContextCompactionOptionsBehavioral1M(t *testing.T) {
 		t.Fatal("expected Turn 3's 28K tool output to be head+tail truncated by Pass 2")
 	}
 }
+
+func TestSessionSummaryInjectsIntoUserForBothAgents(t *testing.T) {
+	e := newAgentTopologyEngine()
+	e.config.replace(&config.Config{Model: config.Model{
+		APIType:       "openai",
+		Model:         "deepseek-v4.1-flash",
+		MaxTokens:     4096,
+		ContextWindow: 128000,
+	}})
+
+	operator, err := e.initOperator()
+	if err != nil {
+		t.Fatalf("initOperator: %v", err)
+	}
+	worker, err := e.initWorker()
+	if err != nil {
+		t.Fatalf("initWorker: %v", err)
+	}
+
+	const summaryMarker = "PRIOR_ENGAGEMENT_SUMMARY_TOKEN"
+	for name, ag := range map[string]*llmagent.LLMAgent{
+		"operator": operator,
+		"worker":   worker,
+	} {
+		t.Run(name, func(t *testing.T) {
+			sm := &scriptedModel{contextWindow: 128000, step: 1}
+			ag.SetModel(sm)
+
+			sess := session.NewSession("HackerTeam", "u", "s-"+name)
+			sess.Summaries = map[string]*session.Summary{
+				session.SummaryFilterKeyAllContents: {
+					Summary:   summaryMarker,
+					UpdatedAt: time.Now().UTC(),
+				},
+			}
+			inv := agent.NewInvocation(
+				agent.WithInvocationSession(sess),
+				agent.WithInvocationMessage(model.NewUserMessage("continue assessment")),
+			)
+
+			ch, runErr := ag.Run(context.Background(), inv)
+			if runErr != nil {
+				t.Fatalf("ag.Run: %v", runErr)
+			}
+			for ev := range ch {
+				if ev != nil && ev.Error != nil {
+					t.Fatalf("event error: %v", ev.Error)
+				}
+				if ev != nil && ev.RequiresCompletion {
+					key := agent.GetAppendEventNoticeKey(ev.ID)
+					_ = inv.AddNoticeChannel(context.Background(), key)
+					_ = inv.NotifyCompletion(context.Background(), key)
+				}
+			}
+
+			sm.mu.Lock()
+			defer sm.mu.Unlock()
+			if len(sm.requests) != 1 {
+				t.Fatalf("requests=%d, want 1", len(sm.requests))
+			}
+
+			var sawInUser, sawInSystem bool
+			for _, msg := range sm.requests[0].Messages {
+				if !strings.Contains(msg.Content, summaryMarker) {
+					continue
+				}
+				switch msg.Role {
+				case model.RoleUser:
+					sawInUser = true
+				case model.RoleSystem:
+					sawInSystem = true
+				}
+			}
+			if !sawInUser || sawInSystem {
+				t.Fatalf("summary injection mismatch: sawInUser=%v sawInSystem=%v", sawInUser, sawInSystem)
+			}
+		})
+	}
+}

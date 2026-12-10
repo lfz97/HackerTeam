@@ -26,7 +26,11 @@ func newAgentTopologyEngine() *Engine {
 		execToolSet: localexec.LocalExec(),
 	}
 	e.config.replace(&config.Config{Model: m})
-	e.tasks = taskrun.NewWithController(nil, string(workerName), inmemory.NewSessionService()) // 仅验证装配，不执行
+	tasks, err := taskrun.NewWithController(nil, string(workerName), inmemory.NewSessionService()) // 仅验证装配，不执行
+	if err != nil {
+		panic(err)
+	}
+	e.tasks = tasks
 	return e
 }
 

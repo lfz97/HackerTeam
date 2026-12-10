@@ -35,16 +35,21 @@ func New(r runner.Runner, defaultAgentName string, sess session.Service) (*Manag
 		taskruntask.WithDefaultAgentName(defaultAgentName),
 		taskruntask.WithSessionService(sess),
 	)
+	wrapped, err := WrapTools(raw.All(), service, sess)
+	if err != nil {
+		_ = service.Close()
+		return nil, fmt.Errorf("failed to wrap task run tools: %w", err)
+	}
 	return &Manager{
 		service:    service,
 		controller: service,
 		sessions:   sess,
-		tools:      WrapTools(raw.All(), service, sess),
+		tools:      wrapped,
 	}, nil
 }
 
 // NewWithController 基于外部 Controller 构造 Manager，供单元测试与拓扑断言复用。
-func NewWithController(ctrl taskrun.Controller, defaultAgentName string, sess session.Service) *Manager {
+func NewWithController(ctrl taskrun.Controller, defaultAgentName string, sess session.Service) (*Manager, error) {
 	var opts []taskruntask.Option
 	if defaultAgentName != "" {
 		opts = append(opts, taskruntask.WithDefaultAgentName(defaultAgentName))
@@ -53,11 +58,15 @@ func NewWithController(ctrl taskrun.Controller, defaultAgentName string, sess se
 		opts = append(opts, taskruntask.WithSessionService(sess))
 	}
 	raw := taskruntask.NewTools(ctrl, opts...)
+	wrapped, err := WrapTools(raw.All(), ctrl, sess)
+	if err != nil {
+		return nil, fmt.Errorf("failed to wrap task run tools: %w", err)
+	}
 	return &Manager{
 		controller: ctrl,
 		sessions:   sess,
-		tools:      WrapTools(raw.All(), ctrl, sess),
-	}
+		tools:      wrapped,
+	}, nil
 }
 
 // Close 停止进程内后台任务服务并等待在跑 Worker 收尾。

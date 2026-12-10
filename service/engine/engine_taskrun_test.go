@@ -133,7 +133,11 @@ func TestModelCallbacksGuardWaitNudgeAndDeltaCleanup(t *testing.T) {
 		CreatedAt:       now,
 		StartedAt:       &now,
 	})
-	e.tasks = engtaskrun.NewWithController(ctrl, string(workerName), nil)
+	tasks, err := engtaskrun.NewWithController(ctrl, string(workerName), nil)
+	if err != nil {
+		t.Fatalf("NewWithController: %v", err)
+	}
+	e.tasks = tasks
 
 	// 预先写入一条已定稿消息与两条流式增量预览，模拟拦截早产回复时的尾增量回滚
 	e.appendRecord(wireMsg(RecMessage, model.NewAssistantMessage("prior message")))

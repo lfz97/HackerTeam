@@ -148,6 +148,44 @@ func findTool(t *testing.T, tools []tool.Tool, name string) tool.CallableTool {
 	return nil
 }
 
+func mustNewManager(t *testing.T, ctrl taskrun.Controller, agentName string, sess session.Service) *Manager {
+	t.Helper()
+	mgr, err := NewWithController(ctrl, agentName, sess)
+	if err != nil {
+		t.Fatalf("NewWithController: %v", err)
+	}
+	return mgr
+}
+
+type stubRawTool struct {
+	decl *tool.Declaration
+}
+
+func (s stubRawTool) Declaration() *tool.Declaration { return s.decl }
+
+func TestWrapToolsFailsFastOnMalformedOrNonCallableTarget(t *testing.T) {
+	ctrl := newFakeController()
+	for name, raw := range map[string][]tool.Tool{
+		"nil element":                {nil},
+		"nil declaration":            {stubRawTool{}},
+		"unnamed declaration":        {stubRawTool{decl: &tool.Declaration{}}},
+		"non-callable wait_task_run": {stubRawTool{decl: &tool.Declaration{Name: waitToolName}}},
+		"non-callable transcript":    {stubRawTool{decl: &tool.Declaration{Name: transcriptToolName}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, err := WrapTools(raw, ctrl, nil); err == nil || got != nil {
+				t.Fatalf("expected error, got tools=%v err=%v", got, err)
+			}
+		})
+	}
+
+	// 其他满足声明要求的非 CallableTool（如声明型或流式工具）应允许保留
+	valid, err := WrapTools([]tool.Tool{stubRawTool{decl: &tool.Declaration{Name: "stream_other"}}}, ctrl, nil)
+	if err != nil || len(valid) != 1 || valid[0].Declaration().Name != "stream_other" {
+		t.Fatalf("unexpected passthrough result: tools=%v err=%v", valid, err)
+	}
+}
+
 func TestWaitTaskRunTimeoutReturnsRunningStatusInsteadOfError(t *testing.T) {
 	ctrl := newFakeController()
 	now := time.Now().Add(-30 * time.Second)
@@ -162,7 +200,7 @@ func TestWaitTaskRunTimeoutReturnsRunningStatusInsteadOfError(t *testing.T) {
 		Progress:        &taskrun.Progress{ToolCallCount: 7},
 	})
 
-	mgr := NewWithController(ctrl, "Worker", nil)
+	mgr := mustNewManager(t, ctrl, "Worker", nil)
 	waitTool := findTool(t, mgr.Tools(), waitToolName)
 	ctx, _ := testInvocationContext("app", "u1", "s1")
 
@@ -197,7 +235,7 @@ func TestWaitTaskRunParentCancelStillErrors(t *testing.T) {
 		CreatedAt:   now,
 	})
 
-	mgr := NewWithController(ctrl, "Worker", nil)
+	mgr := mustNewManager(t, ctrl, "Worker", nil)
 	waitTool := findTool(t, mgr.Tools(), waitToolName)
 	baseCtx, _ := testInvocationContext("app", "u1", "s1")
 	ctx, cancel := context.WithCancel(baseCtx)
@@ -276,7 +314,7 @@ func TestReadTaskRunTranscriptEnrichesArgsAndTruncatesOutputs(t *testing.T) {
 		Progress:        &taskrun.Progress{EventCount: 2, ToolCallCount: 1},
 	})
 
-	mgr := NewWithController(ctrl, "Worker", sessSvc)
+	mgr := mustNewManager(t, ctrl, "Worker", sessSvc)
 	trTool := findTool(t, mgr.Tools(), transcriptToolName)
 	ctx, _ := testInvocationContext("app", "u1", "s1")
 
@@ -319,7 +357,7 @@ func TestAfterModelGuardAndBeforeModelWaitFlow(t *testing.T) {
 		StartedAt:       &now,
 	})
 
-	mgr := NewWithController(ctrl, "Worker", nil)
+	mgr := mustNewManager(t, ctrl, "Worker", nil)
 	ctx, inv := testInvocationContext("app", "u1", "s1")
 
 	// 工具调用响应和增量块均不得被拦截
@@ -395,7 +433,7 @@ func TestBeforeModelWaitPropagatesContextCancel(t *testing.T) {
 		CreatedAt:       now,
 	})
 
-	mgr := NewWithController(ctrl, "Worker", nil)
+	mgr := mustNewManager(t, ctrl, "Worker", nil)
 	baseCtx, inv := testInvocationContext("app", "u1", "s1")
 	finalRsp := &model.Response{Done: true, Choices: []model.Choice{{Message: model.Message{Role: model.RoleAssistant, Content: "stop"}}}}
 	if _, blocked := mgr.AfterModelGuard(baseCtx, inv, &model.AfterModelArgs{Response: finalRsp}); !blocked {
@@ -427,7 +465,7 @@ func TestAfterModelGuardSafetyCapPreventsInfiniteSpin(t *testing.T) {
 		CreatedAt:       now,
 	})
 
-	mgr := NewWithController(ctrl, "Worker", nil)
+	mgr := mustNewManager(t, ctrl, "Worker", nil)
 	ctx, inv := testInvocationContext("app", "u1", "s1")
 	finalRsp := &model.Response{Done: true, Choices: []model.Choice{{Message: model.Message{Role: model.RoleAssistant, Content: "stop"}}}}
 

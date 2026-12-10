@@ -29,35 +29,43 @@ const (
 )
 
 // WrapTools 包装框架 taskrun 工具集，修正 wait_task_run 超时报错并增强 transcript 可观测性。
-func WrapTools(raw []tool.Tool, ctrl taskrun.Controller, sess session.Service) []tool.Tool {
+// 输入切片若存在 nil、缺少命名声明或待包装工具未实现 CallableTool，立即返回错误避免静默退化。
+func WrapTools(raw []tool.Tool, ctrl taskrun.Controller, sess session.Service) ([]tool.Tool, error) {
 	if len(raw) == 0 {
-		return nil
+		return nil, nil
 	}
 	wrapped := make([]tool.Tool, 0, len(raw))
-	for _, tl := range raw {
-		if tl == nil || tl.Declaration() == nil {
-			wrapped = append(wrapped, tl)
-			continue
+	for i, tl := range raw {
+		if tl == nil {
+			return nil, fmt.Errorf("taskrun: tool at index %d is nil", i)
 		}
-		if _, ok := tl.(tool.CallableTool); !ok {
-			wrapped = append(wrapped, tl)
-			continue
+		decl := tl.Declaration()
+		if decl == nil || strings.TrimSpace(decl.Name) == "" {
+			return nil, fmt.Errorf("taskrun: tool %T at index %d has nil or unnamed declaration", tl, i)
 		}
-		switch tl.Declaration().Name {
+		switch decl.Name {
 		case waitToolName:
-			wrapped = append(wrapped, &waitTaskRunTool{inner: tl, ctrl: ctrl})
+			callable, ok := tl.(tool.CallableTool)
+			if !ok {
+				return nil, fmt.Errorf("taskrun: %s (%T) does not implement tool.CallableTool", decl.Name, tl)
+			}
+			wrapped = append(wrapped, &waitTaskRunTool{inner: callable, ctrl: ctrl})
 		case transcriptToolName:
-			wrapped = append(wrapped, &transcriptTaskRunTool{inner: tl, ctrl: ctrl, sessions: sess})
+			callable, ok := tl.(tool.CallableTool)
+			if !ok {
+				return nil, fmt.Errorf("taskrun: %s (%T) does not implement tool.CallableTool", decl.Name, tl)
+			}
+			wrapped = append(wrapped, &transcriptTaskRunTool{inner: callable, ctrl: ctrl, sessions: sess})
 		default:
 			wrapped = append(wrapped, tl)
 		}
 	}
-	return wrapped
+	return wrapped, nil
 }
 
 // waitTaskRunTool 拦截 wait_task_run 的等待窗口超时，将其改写为正常的 running 状态返回。
 type waitTaskRunTool struct {
-	inner tool.Tool
+	inner tool.CallableTool
 	ctrl  taskrun.Controller
 }
 
@@ -82,7 +90,7 @@ func (t *waitTaskRunTool) Declaration() *tool.Declaration {
 func (t *waitTaskRunTool) ToolMetadata() tool.ToolMetadata { return tool.MetadataOf(t.inner) }
 
 func (t *waitTaskRunTool) Call(ctx context.Context, args []byte) (any, error) {
-	res, err := t.inner.(tool.CallableTool).Call(ctx, args)
+	res, err := t.inner.Call(ctx, args)
 	if err == nil {
 		return res, nil
 	}
@@ -128,7 +136,7 @@ func (t *waitTaskRunTool) Call(ctx context.Context, args []byte) (any, error) {
 
 // transcriptTaskRunTool 在框架鉴权与入参校验基础上，补齐子会话工具参数、输出摘要和推理片段。
 type transcriptTaskRunTool struct {
-	inner    tool.Tool
+	inner    tool.CallableTool
 	ctrl     taskrun.Controller
 	sessions session.Service
 }
@@ -175,7 +183,7 @@ func (t *transcriptTaskRunTool) ToolMetadata() tool.ToolMetadata { return tool.M
 
 func (t *transcriptTaskRunTool) Call(ctx context.Context, args []byte) (any, error) {
 	// 先委派给内层执行所有权与参数合法性校验，确保权限边界与框架严格一致
-	res, err := t.inner.(tool.CallableTool).Call(ctx, args)
+	res, err := t.inner.Call(ctx, args)
 	if err != nil || t.ctrl == nil || t.sessions == nil {
 		return res, err
 	}

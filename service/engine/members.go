@@ -36,8 +36,6 @@ type agentSpec struct {
 	withFlight bool
 	withGoal   bool // 仅 Operator 持有会话级 Goal
 
-	summaryToUser bool // 摘要注入 user 消息，避免与 system prompt 中的 SOP 冲突
-
 	withView bool // 仅 Operator 且开启 vision 时注册，Worker 无延续对话可接收图片 steer 消息
 }
 
@@ -71,14 +69,13 @@ func (e *Engine) buildAgent(spec agentSpec, modelConfig config.Model) (*llmagent
 		llmagent.WithToolSets(toolsets),
 		llmagent.WithRefreshToolSetsOnRun(true),
 		llmagent.WithAddSessionSummary(true),
+		// 摘要以 user 消息注入，避免与 system prompt 中的 SOP 冲突、破坏前缀缓存，并参与常规窗口裁剪
+		llmagent.WithSessionSummaryInjectionMode(llmagent.SessionSummaryInjectionUser),
 		llmagent.WithSyncSummaryIntraRun(true),
 		llmagent.WithDescription(spec.description),
 		llmagent.WithGlobalInstruction(prompt),
 	}
 	opts = append(opts, contextCompactionOptions(modelConfig.ContextWindow, tokenCounter)...)
-	if spec.summaryToUser {
-		opts = append(opts, llmagent.WithSessionSummaryInjectionMode(llmagent.SessionSummaryInjectionUser))
-	}
 	if (*e).skillsRepo != nil {
 		opts = append(opts,
 			llmagent.WithSkills((*e).skillsRepo),
@@ -137,10 +134,9 @@ func (e *Engine) initOperator() (*llmagent.LLMAgent, error) {
 // initWorker 装配无状态一次性执行 Agent（Worker）。
 func (e *Engine) initWorker() (*llmagent.LLMAgent, error) {
 	return e.buildAgent(agentSpec{
-		name:          workerName,
-		promptPath:    "prompts/agents/worker.md",
-		description:   "Worker — stateless execution assistant. Give it one self-contained task; it executes with the shared tools and returns a report path plus a verdict. No memory, no delegation, no follow-up questions.",
-		summaryToUser: true,
+		name:        workerName,
+		promptPath:  "prompts/agents/worker.md",
+		description: "Worker — stateless execution assistant. Give it one self-contained task; it executes with the shared tools and returns a report path plus a verdict. No memory, no delegation, no follow-up questions.",
 	}, e.config.snapshot().Model)
 }
 

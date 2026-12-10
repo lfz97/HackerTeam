@@ -7,10 +7,11 @@ import (
 	"testing"
 
 	"HackerTeam/service/engine/config"
+	"HackerTeam/service/engine/taskrun"
 	functionTools "HackerTeam/service/engine/tools/functions"
 	"HackerTeam/service/engine/tools/toolsets/localexec"
+	"trpc.group/trpc-go/trpc-agent-go/session/inmemory"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
-	"trpc.group/trpc-go/trpc-agent-go/tool/taskrun"
 )
 
 func newAgentTopologyEngine() *Engine {
@@ -25,8 +26,11 @@ func newAgentTopologyEngine() *Engine {
 		execToolSet: localexec.LocalExec(),
 	}
 	e.config.replace(&config.Config{Model: m})
-	taskTools := taskrun.NewTools(nil) // 仅验证装配，不执行
-	e.taskTools = &taskTools
+	tasks, err := taskrun.NewWithController(nil, string(workerName), inmemory.NewSessionService()) // 仅验证装配，不执行
+	if err != nil {
+		panic(err)
+	}
+	e.tasks = tasks
 	return e
 }
 
@@ -73,7 +77,7 @@ func TestOperatorAndWorkerShareExecutionTools(t *testing.T) {
 		}
 	}
 
-	for _, name := range []string{"todo_write", "start_task_run", "list_task_runs", "get_task_run", "wait_task_run", "cancel_task_run"} {
+	for _, name := range []string{"todo_write", "start_task_run", "list_task_runs", "get_task_run", "wait_task_run", "cancel_task_run", "read_task_run_transcript"} {
 		if !opTools[name] {
 			t.Errorf("operator missing %q", name)
 		}

@@ -84,6 +84,27 @@ func (e *Engine) emitChoice(choice model.Choice, isPartial bool) {
 	}
 }
 
+// discardTrailingDeltas 移除尾部尚未定稿的流式 delta 记录（用于在途后台回复被拦截时回滚预览输出）。
+func (e *Engine) discardTrailingDeltas() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	trimmed := len(e.records)
+	for trimmed > 0 {
+		var rec struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal([]byte(e.records[trimmed-1]), &rec); err != nil || rec.Type != RecDelta {
+			break
+		}
+		trimmed--
+	}
+	if trimmed == len(e.records) {
+		return
+	}
+	e.records = e.records[:trimmed]
+	e.version++
+}
+
 // setFatal 设置进程终态供 TUI 渲染（仅用于不可恢复的运行期错误）。
 func (e *Engine) setFatal(text string) {
 	e.mu.Lock()

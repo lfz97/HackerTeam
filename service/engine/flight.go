@@ -2,118 +2,64 @@ package engine
 
 import (
 	"context"
-	"fmt"
-	"sort"
-	"strings"
 	"time"
 
 	"trpc.group/trpc-go/trpc-agent-go/agent"
-	taskrunruntime "trpc.group/trpc-go/trpc-agent-go/agent/taskrun"
+	"trpc.group/trpc-go/trpc-agent-go/model"
 )
 
-const (
-	flightMaxRunning  = 3
-	flightMaxFinished = 2
-)
+const taskRunWaitingNotice = "background Worker running; waiting for completion..."
 
 // injectFlightStatus 将当前会话在途及最近结束的 task run 摘要追加到状态栏。
 func (e *Engine) injectFlightStatus(ctx context.Context, status *string) {
-	if (*e).taskService == nil {
+	if (*e).tasks == nil {
 		return
 	}
+	(*e).tasks.AppendFlightStatus(ctx, status)
+}
 
-	// 仅统计当前会话所属的 task run，避免 /new 后残留旧任务
-	filter := taskrunruntime.ListFilter{}
-	if inv, ok := agent.InvocationFromContext(ctx); ok && inv != nil && inv.Session != nil {
-		filter.OwnerUserID = inv.Session.UserID
-		filter.ParentSessionID = inv.Session.ID
+// beforeTaskRunWait 在 BeforeModel 状态栏生成前检查并阻塞等待在途后台 Worker（由 AfterModelGuard 置位触发）。
+func (e *Engine) beforeTaskRunWait(ctx context.Context) error {
+	if (*e).tasks == nil {
+		return nil
 	}
-	runs, err := (*e).taskService.List(ctx, filter)
-	if err != nil || len(runs) == 0 {
+	inv, _ := agent.InvocationFromContext(ctx)
+	waited, err := (*e).tasks.BeforeModelWait(ctx, inv)
+	if waited || err != nil {
+		e.clearTaskRunNotice()
+	}
+	return err
+}
+
+// appendTaskRunNudge 将阻塞等待结束后生成的非持久化 [TASKRUN] 唤醒消息追加在状态栏之后。
+func (e *Engine) appendTaskRunNudge(ctx context.Context, req *model.Request) {
+	if (*e).tasks == nil {
 		return
 	}
-
-	// TaskService.List 来自 map 遍历，排序以保证状态栏渲染稳定
-	sort.Slice(runs, func(i, j int) bool { return runs[i].CreatedAt.Before(runs[j].CreatedAt) })
-
-	now := time.Now()
-	running := make([]string, 0, len(runs))
-	finished := make([]string, 0, len(runs))
-	for _, run := range runs {
-		agentLabel := strings.TrimSpace(run.AgentName)
-		if agentLabel == "" {
-			agentLabel = "worker"
-		}
-		if run.Status.IsTerminal() {
-			finished = append(finished, fmt.Sprintf("%s %s %s", agentLabel, run.Status, flightAgo(run.FinishedAt, now)))
-			continue
-		}
-		running = append(running, fmt.Sprintf("%s %s", agentLabel, flightElapsed(now, run.StartedAt, run.CreatedAt)))
-	}
-
-	parts := make([]string, 0, 2)
-	if len(running) > 0 {
-		parts = append(parts, fmt.Sprintf("running=%d (%s)", len(running), strings.Join(flightHead(running, flightMaxRunning), " | ")))
-	}
-	if len(finished) > 0 {
-		// finished 为正序切片，倒序截取最近结束的任务
-		recent := make([]string, 0, flightMaxFinished)
-		for i := len(finished) - 1; i >= 0 && len(recent) < flightMaxFinished; i-- {
-			recent = append(recent, finished[i])
-		}
-		parts = append(parts, fmt.Sprintf("finished=%d (%s)", len(finished), strings.Join(recent, " | ")))
-	}
-	if len(parts) == 0 {
-		return
-	}
-
-	if *status != "" {
-		*status += "\n"
-	}
-	*status += "[IN-FLIGHT] task-runs: " + strings.Join(parts, " ")
+	inv, _ := agent.InvocationFromContext(ctx)
+	(*e).tasks.AppendPendingNudge(inv, req)
 }
 
-func flightHead(items []string, max int) []string {
-	if len(items) <= max {
-		return items
+// afterTaskRunGuard 在仍有后台 Worker 运行时拦截早产终态回复，回滚流式尾增量并提示等待中。
+func (e *Engine) afterTaskRunGuard(ctx context.Context, args *model.AfterModelArgs) (*model.AfterModelResult, error) {
+	if (*e).tasks == nil {
+		return nil, nil
 	}
-	return items[:max]
+	inv, _ := agent.InvocationFromContext(ctx)
+	res, blocked := (*e).tasks.AfterModelGuard(ctx, inv, args)
+	if !blocked {
+		return nil, nil
+	}
+	e.discardTrailingDeltas()
+	e.setNotice(NoticeWarning, taskRunWaitingNotice)
+	return res, nil
 }
 
-// flightElapsed 计算任务耗时，排队阶段回落到 CreatedAt。
-func flightElapsed(now time.Time, startedAt *time.Time, createdAt time.Time) string {
-	t := createdAt
-	if startedAt != nil && !startedAt.IsZero() {
-		t = *startedAt
+// clearTaskRunNotice 仅清除本守卫设置的等待中提示，避免误清其它系统通知（如 NoticeCancelled）。
+func (e *Engine) clearTaskRunNotice() {
+	e.mu.Lock()
+	if e.notice.Kind == NoticeWarning && e.notice.Text == taskRunWaitingNotice {
+		e.notice = notice{Kind: NoticeNone, SetAt: time.Now()}
 	}
-	if t.IsZero() {
-		return "?"
-	}
-	d := now.Sub(t)
-	if d < 0 {
-		d = 0
-	}
-	return shortDuration(d)
-}
-
-func flightAgo(t *time.Time, now time.Time) string {
-	if t == nil || t.IsZero() {
-		return ""
-	}
-	d := now.Sub(*t)
-	if d < 0 {
-		d = 0
-	}
-	return shortDuration(d) + " ago"
-}
-
-func shortDuration(d time.Duration) string {
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(d.Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	default:
-		return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
-	}
+	e.mu.Unlock()
 }

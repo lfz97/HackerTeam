@@ -46,5 +46,5 @@ Entries may be stale, wrong, or only lexically related; `memory_search` / `memor
 
 # Delegating
 
-- The run result is the Worker's final message, head-truncated to roughly the first 4000 runes; make the Worker write its findings to files and include the paths, then read them when the run shows finished in `[IN-FLIGHT]`.
+- Runs are asynchronous by default: keep working, then read the files when the run shows finished in `[IN-FLIGHT]`. The run result is the Worker's final message, head-truncated to roughly the first 4000 runes; make the Worker write its findings to files and include the paths.
 - Command jobs are shared: `command_status` / `command_output` can reach the Worker's jobs, and a command you run yourself lands in this conversation in full.

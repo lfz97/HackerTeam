@@ -55,7 +55,7 @@ Rules (enforced by the tool — violating calls fail):
 - Each call replaces the entire list — send the full updated list every time.
 - Mark a task completed immediately when it is done; keep it pending until then.
 
-Re-route as facts change: an item planned as self-work that turns out to be a pre-writable, self-contained discriminator becomes a dispatch; an item blocked on a Worker becomes yours again when it returns needs_input.`
+Re-route as facts change: an item planned as self-work that turns out to be a pre-writable, self-contained discriminator becomes a dispatch; an item blocked on a Worker becomes yours again when it comes back partial, blocked, or unfinished.`
 
 // GetTodoToolPrompt 返回供 Operator 系统提示词注入的 todo_write 使用说明。
 func GetTodoToolPrompt() string {

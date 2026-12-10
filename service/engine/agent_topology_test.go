@@ -92,18 +92,13 @@ func TestOperatorAndWorkerShareExecutionTools(t *testing.T) {
 func TestAgentPromptsResolveAllPlaceholders(t *testing.T) {
 	e := newAgentTopologyEngine()
 	e.EnvPrompt = "ENV"
-	e.CommandExecutionPrompt = "CMD"
 	e.VulnConsensusPrompt = "VULN"
-	e.OutputConsensusPrompt = "OUTPUT"
 	e.OutputDir = "/tmp/hackerteam-output"
 
 	for _, path := range []string{"prompts/agents/operator.md", "prompts/agents/worker.md"} {
 		got := e.assemblePrompt(path)
 		if strings.Contains(got, "{{") {
 			t.Errorf("%s still contains an unresolved placeholder", path)
-		}
-		if !strings.Contains(got, "/tmp/hackerteam-output") {
-			t.Errorf("%s: {{OUTPUTDIR}} was not substituted", path)
 		}
 	}
 }

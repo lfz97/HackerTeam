@@ -239,7 +239,7 @@ func appendMemoryChannel(sb *strings.Builder, label string, entries []*agentmemo
 		if maxScore > 0 {
 			percentage = int(entry.Score/maxScore*100 + 0.5)
 		}
-		sb.WriteString(fmt.Sprintf("\n- 可能与当前相关（%d%%）：%s", percentage, entryText(entry)))
+		sb.WriteString(fmt.Sprintf("\n- possibly relevant (%d%%): %s", percentage, entryText(entry)))
 	}
 }
 

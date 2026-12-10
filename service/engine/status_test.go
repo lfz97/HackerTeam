@@ -88,10 +88,10 @@ func TestRenderMemoryEntriesLabelsChannelsAndNormalizesSeparately(t *testing.T) 
 	if !strings.Contains(block, "\n[REASONING]\n") {
 		t.Errorf("reasoning header missing: %q", block)
 	}
-	if got := strings.Count(block, "可能与当前相关（100%）"); got != 2 {
+	if got := strings.Count(block, "possibly relevant (100%)"); got != 2 {
 		t.Errorf("each channel should normalize its top entry to 100%%, got %d in %q", got, block)
 	}
-	if got := strings.Count(block, "可能与当前相关（50%）"); got != 2 {
+	if got := strings.Count(block, "possibly relevant (50%)"); got != 2 {
 		t.Errorf("each channel should normalize its second entry to 50%%, got %d in %q", got, block)
 	}
 	if !strings.Contains(logLine, "user=2") || !strings.Contains(logLine, "reasoning=2") {

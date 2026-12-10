@@ -123,12 +123,6 @@ func (e *Engine) buildPrompts() {
 	e.EnvPrompt = prompt
 	e.OutputDir = outDir
 
-	cmdExecBytes, _ := PromptFiles.ReadFile("prompts/common/command_execution.md")
-	e.CommandExecutionPrompt = string(cmdExecBytes)
-
 	vulnConsensusBytes, _ := PromptFiles.ReadFile("prompts/common/vuln_consensus.md")
 	e.VulnConsensusPrompt = string(vulnConsensusBytes)
-
-	toolConsensusBytes, _ := PromptFiles.ReadFile("prompts/common/output_consensus.md")
-	e.OutputConsensusPrompt = string(toolConsensusBytes)
 }

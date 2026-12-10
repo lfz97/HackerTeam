@@ -4,11 +4,14 @@ debuglog/
 OPTIMIZATION.md
 reproduce/
 
-# 编译产物
+# 编译产物。大小写都列：gitignore 在 Linux 上区分大小写，旧构建脚本产物名为 HackerTeam
 /HackerTeam
+/hackerteam
 
 # 运行时文件（首次启动自动生成，含用户配置与日志，不应入库）
+# 旧目录 .HackerTeam/ 保留忽略：升级用户可能尚未迁移
 /.HackerTeam/
+/.hackerteam/
 /config.yaml
 /Diary/
 /output/

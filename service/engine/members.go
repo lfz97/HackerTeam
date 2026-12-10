@@ -172,9 +172,7 @@ func (e *Engine) assemblePrompt(path string) string {
 	prompt_b, _ := PromptFiles.ReadFile(path)
 	prompt := string(prompt_b)
 	prompt = strings.ReplaceAll(prompt, "{{ENV}}", (*e).EnvPrompt)
-	prompt = strings.ReplaceAll(prompt, "{{COMMAND_EXECUTION}}", (*e).CommandExecutionPrompt)
 	prompt = strings.ReplaceAll(prompt, "{{VULN_CONSENSUS}}", (*e).VulnConsensusPrompt)
-	prompt = strings.ReplaceAll(prompt, "{{OUTPUT_CONSENSUS}}", (*e).OutputConsensusPrompt)
 	prompt = strings.ReplaceAll(prompt, "{{OUTPUTDIR}}", (*e).OutputDir)
 	prompt = strings.ReplaceAll(prompt, "{{TODO_PROMPT}}", functionTools.GetTodoToolPrompt())
 	return prompt

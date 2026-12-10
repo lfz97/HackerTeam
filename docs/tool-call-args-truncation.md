@@ -99,7 +99,7 @@ input := `{"path": "/tmp/payload.py", "content": "abc123", `
 
 ```bash
 # 1. 找 JSON 修复日志（Info 级，框架修复时必打）——命中即实锤
-grep "JSON repaired" <binary目录>/.HackerTeam/HackerTeam.log
+grep "JSON repaired" <binary目录>/.hackerteam/hackerteam.log
 # 期望看到: Tool call arguments JSON repaired for WriteFile / submit_command
 
 # 2. 若出现频率高，可对照 session 数据库里对应 assistant 消息的 tool_call arguments，
@@ -134,7 +134,7 @@ type Model struct {
   max_tokens: 32768 # 最大输出token（思考与工具调用共享此预算）。DeepSeek默认仅4096，不足会导致大载荷工具调用被截断，详见 docs/tool-call-args-truncation.md
 ```
 
-注意：**已有用户的 .HackerTeam/HackerTeam.yaml 不会自动升级**，缺失字段解析为 0，所以代码里要有兜底默认值（见下）。
+注意：**已有用户的 .hackerteam/hackerteam.yaml 不会自动升级**，缺失字段解析为 0，所以代码里要有兜底默认值（见下）。
 
 **`service/engine/members.go`** — 加一个 helper，替换 6 处 `WithGenerationConfig`：
 

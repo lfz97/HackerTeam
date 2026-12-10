@@ -93,7 +93,7 @@ func (t *friendlyTool) Call(ctx context.Context, jsonArgs []byte) (any, error) {
 		return res, fmt.Errorf(
 			"MCP server call timed out after %s (context deadline exceeded); the operation did not complete. "+
 				"Retrying the same call will time out again: use a narrower task, "+
-				"or raise the 'timeout' field of this MCP server in HackerTeam.yaml",
+				"or raise the 'timeout' field of this MCP server in hackerteam.yaml",
 			t.timeout)
 	}
 	return res, err

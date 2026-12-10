@@ -16,7 +16,7 @@ import (
 )
 
 func main() {
-	dbPath := flag.String("db", "./.HackerTeam/session.db", "session.db 路径")
+	dbPath := flag.String("db", "./.hackerteam/session.db", "session.db 路径")
 	modelName := flag.String("model", "glm-5.3", "模型名（决定 tiktoken 词表回退，与生产一致）")
 	flag.Parse()
 

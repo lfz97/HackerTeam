@@ -163,15 +163,15 @@ func TestLoadMCPFromConfig(t *testing.T) {
 
 func TestFlushPopulatesMCPCountForStartupBanner(t *testing.T) {
 	root := t.TempDir()
-	cfgDir := filepath.Join(root, ".HackerTeam")
-	skillsDir := filepath.Join(cfgDir, "Skills")
+	cfgDir := filepath.Join(root, ".hackerteam")
+	skillsDir := filepath.Join(cfgDir, "skills")
 	cwd := filepath.Join(root, "cwd")
 	for _, d := range []string{cfgDir, skillsDir, cwd} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	cfgPath := filepath.Join(cfgDir, "HackerTeam.yaml")
+	cfgPath := filepath.Join(cfgDir, "hackerteam.yaml")
 	yamlBody := `user:
   userid: "uid-test"
 model:

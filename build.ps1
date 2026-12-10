@@ -12,11 +12,11 @@ if (-not (Test-Path $OutputDir)) {
 }
 
 $env:CGO_ENABLED = "1"
-go build -ldflags $LDFLAGS -o "$OutputDir/HackerTeam.exe" ./cmd
+go build -ldflags $LDFLAGS -o "$OutputDir/hackerteam.exe" ./cmd
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
-Write-Host "构建完成: $OutputDir/HackerTeam.exe" -ForegroundColor Green
+Write-Host "构建完成: $OutputDir/hackerteam.exe" -ForegroundColor Green
 
 # 显示构建产物
 Write-Host "`n构建产物:" -ForegroundColor Cyan
-Get-Item "$OutputDir/HackerTeam.exe" | Select-Object FullName, Length
+Get-Item "$OutputDir/hackerteam.exe" | Select-Object FullName, Length

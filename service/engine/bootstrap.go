@@ -26,18 +26,18 @@ var PromptFiles embed.FS
 var ToolSkills embed.FS
 
 const (
-	hackerTeamConfigFolder string = ".HackerTeam"
-	hackerTeamConfig       string = "HackerTeam.yaml"
-	hackerTeamLogFile      string = "HackerTeam.log"
+	hackerTeamConfigFolder string = ".hackerteam"
+	hackerTeamConfig       string = "hackerteam.yaml"
+	hackerTeamLogFile      string = "hackerteam.log"
 	memoryDBFileName       string = "memory.db"
 	sessionDBFileName      string = "session.db"
 	outputDir              string = "output"
 	toolOutputDir          string = "tool-outputs"
 )
 
-const skillsFolder string = "Skills"
+const skillsFolder string = "skills"
 
-const skillsTemplateDir = "skillsTemplates/Skills"
+const skillsTemplateDir = "skillsTemplates/skills"
 
 // bootNotice 记录启动检查期间的非致命提示。
 type bootNotice struct {

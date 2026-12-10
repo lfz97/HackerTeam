@@ -62,11 +62,9 @@ type Engine struct {
 	SqliteMemoryService  memory.Service
 	FrameworkLogFile_p   *os.File // 持有日志文件句柄防止被 GC 回收关闭
 
-	EnvPrompt              string
-	CommandExecutionPrompt string
-	VulnConsensusPrompt    string
-	OutputConsensusPrompt  string
-	OutputDir              string
+	EnvPrompt           string
+	VulnConsensusPrompt string
+	OutputDir           string
 
 	SessionId string
 

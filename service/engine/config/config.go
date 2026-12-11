@@ -7,9 +7,7 @@ import (
 	"gopkg.in/yaml.v2"
 )
 
-// DefaultMaxViewImages 单轮最多投递的图片消息数默认值，同时也是请求视图图片保留上限。
-const DefaultMaxViewImages = 100
-
+// Model 描述模型连接与生成参数。
 type Model struct {
 	Model                       string `yaml:"model"`
 	BaseURL                     string `yaml:"baseurl"`
@@ -65,12 +63,19 @@ func LoadConfig(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse config file: %v", err)
 	}
-	if YamlConfig.Model.MaxTokens == 0 {
-		YamlConfig.Model.MaxTokens = 25600
-	}
-	if YamlConfig.Model.MaxViewImages == nil {
-		limit := DefaultMaxViewImages
-		YamlConfig.Model.MaxViewImages = &limit
-	}
+	YamlConfig.Normalize()
 	return &YamlConfig, nil
+}
+
+// Normalize 规范化全局配置并填充默认值。
+func (c *Config) Normalize() {
+	c.Model.Normalize()
+}
+
+// Validate 校验全局配置在运行期的有效性。
+func (c *Config) Validate() error {
+	if c == nil {
+		return fmt.Errorf("config is nil")
+	}
+	return c.Model.Validate()
 }

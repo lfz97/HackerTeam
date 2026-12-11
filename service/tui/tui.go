@@ -36,6 +36,8 @@ type TUI struct {
 
 	pull *pullState // 仅由串行 pullCmd goroutine 读写
 
+	toolRender *toolRenderer
+
 	viewText     string
 	todoText     string
 	running      bool
@@ -54,11 +56,12 @@ func NewTui(view EngineView) *TUI {
 			spinner: NewSpinner(defaultDynamicSpinner, defaultStaticSpinner,
 				60*time.Millisecond),
 		},
-		engine:  view,
-		resume:  newResumeList(),
-		cfgPage: newConfigPage(),
-		pull:    newPullState(),
-		expand:  newExpandState(),
+		engine:     view,
+		resume:     newResumeList(),
+		cfgPage:    newConfigPage(),
+		pull:       newPullState(),
+		expand:     newExpandState(),
+		toolRender: newToolRenderer(paramMappers),
 	}
 }
 

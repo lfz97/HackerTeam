@@ -25,6 +25,8 @@ const (
 	NoticeSuccess         = "success"
 	NoticeWarning         = "warning"
 	NoticeClear           = "cleared"
+
+	NoticeSourceTaskRun = "taskrun_guard"
 )
 
 const (
@@ -46,9 +48,10 @@ type RunState struct {
 
 // notice 表示带时间戳的通知栏槽位（TUI 侧按 SetAt 计算显示 TTL）。
 type notice struct {
-	Kind  string    `json:"kind"`
-	Text  string    `json:"text"`
-	SetAt time.Time `json:"setAt"`
+	Kind   string    `json:"kind"`
+	Source string    `json:"source,omitempty"`
+	Text   string    `json:"text"`
+	SetAt  time.Time `json:"setAt"`
 }
 
 // Version 返回单调递增的记录版本号，供 TUI 判断是否需要拉取刷新。
@@ -117,7 +120,7 @@ func (e *Engine) SubmitInput(line string) bool {
 	if strings.TrimSpace(line) == "" {
 		return false
 	}
-	if !e.tryClaimRunning() {
+	if !e.beginTurn() {
 		return false
 	}
 	// 须在占坑后同步重铸重试控制器，避免落入异步启动空窗的 Esc 写入旧控制器后被覆盖
@@ -126,7 +129,10 @@ func (e *Engine) SubmitInput(line string) bool {
 	// 同步生成并记录请求粒度 requestID，使提交后立即按 Esc 即可精准取消；错误重试沿用同一 ID
 	reqID := uuid.NewString()
 	(*e).setCurRequestID(reqID)
-	go e.turn(line, reqID)
+	go func() {
+		defer e.turnWG.Done()
+		e.turn(line, reqID)
+	}()
 	return true
 }
 
@@ -140,8 +146,13 @@ func (e *Engine) Interrupt() bool {
 	// 无条件置位取消意图，即使 Cancel 取消 ctx 掐断完成事件也能兜底触发 NoticeCancelled
 	e.retry.cancelRequested = true
 	id := e.curRequestID
+	cancel := e.runCancel
 	e.mu.Unlock()
 
+	// 取消整轮 ctx：即便 Runner.Cancel 落在注册空窗期，Run 也会立即返回
+	if cancel != nil {
+		cancel()
+	}
 	if id != "" && (*e).AgentRunner_p != nil && (*(*e).AgentRunner_p).Runner != nil {
 		(*(*e).AgentRunner_p).Runner.Cancel(id)
 	}

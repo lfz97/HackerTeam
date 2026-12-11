@@ -21,7 +21,7 @@ func TestCompactLineExpandsTabs(t *testing.T) {
 
 func TestBlockWithTabsNoOverflow(t *testing.T) {
 	logLine := "2026-10-13T14:07:41+08:00\tDEBUG\tprocessor/identity.go:121\tIdentity request processor: sent preprocessing event"
-	out := toolView("command_run",
+	out := testRenderer(nil).toolView("command_run",
 		[]byte(`{"process":"bash","args":["-c","tail"]}`),
 		`{"id":"x","status":"done","exitCode":0,"output":`+quoteJSON(logLine)+`}`,
 		110)

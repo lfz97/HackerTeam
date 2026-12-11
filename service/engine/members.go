@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"errors"
 	"strings"
 
 	"HackerTeam/service/engine/config"
@@ -11,7 +10,6 @@ import (
 	goalext "trpc.group/trpc-go/trpc-agent-go/agent/extension/goal"
 	"trpc.group/trpc-go/trpc-agent-go/agent/llmagent"
 	"trpc.group/trpc-go/trpc-agent-go/model"
-	"trpc.group/trpc-go/trpc-agent-go/model/openai"
 	"trpc.group/trpc-go/trpc-agent-go/model/tiktoken"
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
@@ -142,19 +140,11 @@ func (e *Engine) initWorker() (*llmagent.LLMAgent, error) {
 
 // setAgent 根据 APIType 创建对应底层模型的 LLMAgent。
 func setAgent(name agentName, m config.Model, opts []llmagent.Option) (*llmagent.LLMAgent, error) {
-	switch m.APIType {
-	case "openai":
-		// DeepSeek 变体默认按纯文本发 user 消息会丢弃图片块，开启 Vision 时须显式覆盖为多模态
-		var extra []openai.Option
-		if m.Vision {
-			extra = append(extra, openai.WithTextOnlyMessageContent(false))
-		}
-		opts = append(opts, llmagent.WithModel(models.Openai(m, extra...)))
-	case "anthropic":
-		opts = append(opts, llmagent.WithModel(models.Anthropic(m)))
-	default:
-		return nil, errors.New("unsupported API type, check the Model.APIType field in your config")
+	mdl, err := models.New(m, models.Options{AllowImageContent: m.Vision})
+	if err != nil {
+		return nil, err
 	}
+	opts = append(opts, llmagent.WithModel(mdl))
 	return llmagent.New(string(name), opts...), nil
 }
 

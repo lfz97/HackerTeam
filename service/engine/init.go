@@ -43,7 +43,6 @@ func (e *Engine) newRunner() error {
 	}
 	(*e).AgentRunner_p = &Agentrunner{
 		Runner: mr,
-		Stream: e.config.snapshot().Model.Stream,
 	}
 
 	// taskrun Manager 直接持有 runner，必须在 runner 创建之后构造
@@ -157,6 +156,9 @@ func (e *Engine) refreshMCPFromConfig() {
 // LoadConfig 热重载配置文件；失败时仅发出告警并沿用上一代配置，不阻断当前会话。
 func (e *Engine) LoadConfig() {
 	c, err := config.LoadConfig((*e).HackerTeamConfigPath)
+	if err == nil {
+		err = c.Validate()
+	}
 	if err != nil {
 		(*e).setNotice(NoticeWarning, fmt.Sprintf("config reload failed, using previous config: %v", err))
 		return

@@ -94,3 +94,40 @@ func TestLocalexecHelperProcess(t *testing.T) {
 	}
 	time.Sleep(time.Minute)
 }
+
+func TestLocalExecCloseKillsRunningJobs(t *testing.T) {
+	ts := LocalExec().(*LocalExecToolSet)
+	id := ts.mgr.Submit(SubmitOptions{
+		Command: os.Args[0],
+		Args:    []string{"-test.run=^TestLocalexecHelperProcess$", "--", "localexec-helper"},
+	})
+	if err := ts.mgr.Start(id); err != nil {
+		t.Fatalf("start helper: %v", err)
+	}
+	job := ts.mgr.get(id)
+	if job == nil {
+		t.Fatal("job missing after Start")
+	}
+	pid := ts.mgr.Status(id).PID
+	if pid <= 0 {
+		t.Fatalf("invalid pid %d", pid)
+	}
+
+	if err := ts.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if got := len(ts.mgr.StatusAll()); got != 0 {
+		t.Fatalf("jobs remaining after Close = %d, want 0", got)
+	}
+	job.mu.Lock()
+	status := job.status
+	job.mu.Unlock()
+	if status != StatusKilled {
+		t.Fatalf("job status after Close = %q, want %q", status, StatusKilled)
+	}
+	// Close 返回前已等待 Wait 协程收尾，再提交启动应被拒绝
+	id2 := ts.mgr.Submit(SubmitOptions{Command: os.Args[0]})
+	if err := ts.mgr.Start(id2); err == nil {
+		t.Fatal("Start after Close must fail")
+	}
+}

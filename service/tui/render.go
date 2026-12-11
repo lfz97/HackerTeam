@@ -45,7 +45,7 @@ func (t *TUI) composeView(st *pullState) (string, []blockSpan) {
 			} else {
 				tailReasoning.WriteString(m.ReasoningContent)
 				tailContent.WriteString(m.Content)
-				bufferToolCalls(&m, toolBuf)
+				bufferToolCalls(&m, toolBuf, false)
 			}
 
 		} else if rec.Type == "message" {
@@ -60,7 +60,7 @@ func (t *TUI) composeView(st *pullState) (string, []blockSpan) {
 					blocks = append(blocks, viewBlock{id: id, text: t.toolBlock(entry, result, id, w)})
 				}
 			} else {
-				bufferToolCalls(&m, toolBuf)
+				bufferToolCalls(&m, toolBuf, true)
 				// 优先使用定稿思考内容，否则消费流式尾段；尾段展开态由 applyFrame 迁移清理
 				thinkID := fmt.Sprintf("think:%d", i)
 				if m.ReasoningContent != "" {
@@ -114,8 +114,8 @@ var boundaryViews = map[string]func(text string, w int) string{
 	"summary": summaryView,
 }
 
-// bufferToolCalls 按 ID 或序号合并增量与完整工具调用分片。
-func bufferToolCalls(m *model.Message, toolBuf map[string]*wireToolCall) {
+// bufferToolCalls 合并增量或定稿工具调用参数至 toolBuf；定稿消息会覆盖流式片段，避免参数重复拼接。
+func bufferToolCalls(m *model.Message, toolBuf map[string]*wireToolCall, overwrite bool) {
 	for i, tc := range m.ToolCalls {
 		key := tc.ID
 		if key == "" {
@@ -129,7 +129,14 @@ func bufferToolCalls(m *model.Message, toolBuf map[string]*wireToolCall) {
 		if tc.Function.Name != "" {
 			entry.name = tc.Function.Name
 		}
-		entry.args += string(tc.Function.Arguments)
+		args := string(tc.Function.Arguments)
+		if overwrite {
+			if args != "" {
+				entry.args = args
+			}
+		} else {
+			entry.args += args
+		}
 	}
 }
 

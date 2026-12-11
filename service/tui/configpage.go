@@ -216,8 +216,6 @@ func (t *TUI) configPageKeyHandler(m tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 	switch input {
 	case "ctrl+c", "esc":
-		// 退出前清理引擎资源
-		t.engine.Shutdown()
 		return t, tea.Quit
 	case "tab", "down":
 		page.moveFocus(1)

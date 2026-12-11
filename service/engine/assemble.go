@@ -20,11 +20,14 @@ import (
 	"trpc.group/trpc-go/trpc-agent-go/tool"
 )
 
-// assembleConfig 加载配置文件到引擎。
+// assembleConfig 加载并校验配置文件到引擎。
 func (e *Engine) assembleConfig() error {
 	cfg, err := config.LoadConfig(e.HackerTeamConfigPath)
 	if err != nil {
 		return fmt.Errorf("failed to load config file: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("invalid config: %w", err)
 	}
 	e.config.replace(cfg)
 	return nil

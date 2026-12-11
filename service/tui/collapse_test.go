@@ -274,10 +274,10 @@ func TestCollapsedLinesWithinWidth(t *testing.T) {
 			return msgIndent.Render(thinkingCollapsedView(strings.Repeat("c", 3000)))
 		}},
 		{"折叠工具行-长路径", func(w int) string {
-			return msgIndent.Render(toolCollapsedView("read_file", []byte(`{"path":"`+strings.Repeat("/", 200)+`f.go"}`), "", w))
+			return msgIndent.Render(testRenderer(nil).toolCollapsedView("read_file", []byte(`{"path":"`+strings.Repeat("/", 200)+`f.go"}`), "", w))
 		}},
 		{"折叠工具行-长参数", func(w int) string {
-			return msgIndent.Render(toolCollapsedView("command_run", []byte(`{"process":"bash","args":["-c","`+strings.Repeat("x", 300)+`"]}`), "", w))
+			return msgIndent.Render(testRenderer(nil).toolCollapsedView("command_run", []byte(`{"process":"bash","args":["-c","`+strings.Repeat("x", 300)+`"]}`), "", w))
 		}},
 	}
 	for _, w := range []int{120, 40} {
@@ -316,12 +316,12 @@ func TestToolArgSummaryStartTaskRun(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		if got := toolArgSummary("start_task_run", []byte(c.args), c.result, 120); got != c.want {
+		if got := testRenderer(nil).toolArgSummary("start_task_run", []byte(c.args), c.result, 120); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}
 
-	got := toolArgSummary("start_task_run", []byte(cases[1].args), "", 20)
+	got := testRenderer(nil).toolArgSummary("start_task_run", []byte(cases[1].args), "", 20)
 	if w := ansi.StringWidth(got); w > 20 {
 		t.Errorf("summary over budget: %q (%d > 20)", got, w)
 	}

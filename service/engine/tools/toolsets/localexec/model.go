@@ -65,6 +65,8 @@ type Job struct {
 
 // Manager 管理所有命令任务的生命周期与输出缓存。
 type Manager struct {
-	mu   sync.RWMutex
-	jobs map[string]*Job
+	mu     sync.RWMutex
+	jobs   map[string]*Job
+	closed bool
+	wg     sync.WaitGroup
 }

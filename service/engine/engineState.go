@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"time"
@@ -63,8 +64,12 @@ func (e *Engine) emitChoice(choice model.Choice, isPartial bool) {
 	if isHiddenUserRecord(choice.Message) {
 		return
 	}
-	showReasoning := e.config.snapshot().Model.ShowReasoning
-	if (*(*e).AgentRunner_p).Stream {
+	var showReasoning, stream bool
+	if cfg := e.config.snapshot(); cfg != nil {
+		showReasoning = cfg.Model.ShowReasoning
+		stream = cfg.Model.Stream
+	}
+	if stream {
 		d := choice.Delta
 		if !showReasoning {
 			d.ReasoningContent = ""
@@ -114,8 +119,22 @@ func (e *Engine) setFatal(text string) {
 
 // setNotice 更新瞬时通知槽位。
 func (e *Engine) setNotice(kind, text string) {
+	e.setNoticeWithSource(kind, "", text)
+}
+
+// setNoticeWithSource 更新瞬时通知槽位并记录来源，供 clearNoticeBySource 定向清除。
+func (e *Engine) setNoticeWithSource(kind, source, text string) {
 	e.mu.Lock()
-	e.notice = notice{Kind: kind, Text: text, SetAt: time.Now()}
+	e.notice = notice{Kind: kind, Source: source, Text: text, SetAt: time.Now()}
+	e.mu.Unlock()
+}
+
+// clearNoticeBySource 仅清除指定来源的通知，避免误清其它来源（如取消提示）。
+func (e *Engine) clearNoticeBySource(source string) {
+	e.mu.Lock()
+	if e.notice.Source == source {
+		e.notice = notice{Kind: NoticeNone, SetAt: time.Now()}
+	}
 	e.mu.Unlock()
 }
 
@@ -153,6 +172,19 @@ func (e *Engine) tryClaimRunning() bool {
 		return false
 	}
 	e.runState.Running = true
+	return true
+}
+
+// beginTurn 原子占用运行态槽位并把 turn goroutine 登记到 WaitGroup。
+// shuttingDown 置位后拒绝新 turn，保证 Shutdown 的 Wait 不会再遇到 Add。
+func (e *Engine) beginTurn() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.shuttingDown || e.runState.Running {
+		return false
+	}
+	e.runState.Running = true
+	e.turnWG.Add(1)
 	return true
 }
 
@@ -208,6 +240,20 @@ func (e *Engine) retryLimit() int {
 func (e *Engine) setCurRequestID(id string) {
 	e.mu.Lock()
 	e.curRequestID = id
+	e.mu.Unlock()
+}
+
+// setRunCancel 记录当前 turn 的上下文取消函数，供 Interrupt/Shutdown 主动中断。
+func (e *Engine) setRunCancel(cancel context.CancelFunc) {
+	e.mu.Lock()
+	e.runCancel = cancel
+	e.mu.Unlock()
+}
+
+// clearRunCancel 在 turn 收尾时清空取消函数，避免后续误取消已结束的轮次。
+func (e *Engine) clearRunCancel() {
+	e.mu.Lock()
+	e.runCancel = nil
 	e.mu.Unlock()
 }
 

@@ -14,7 +14,6 @@ type EngineView interface {
 	StartupInfo() ([]string, bool)
 	SubmitInput(line string) bool
 	Interrupt() bool
-	Shutdown()                        // 释放 runner/MCP/localexec 资源
 	NewConversation() bool            // running 时拒绝并返回 false
 	ClearRecords() bool               // running 时拒绝并返回 false
 	ListResumeItems() string          // 返回 /resume 候选 JSON
@@ -58,6 +57,12 @@ func (t *TUI) fetchNotice(running bool, w int) string {
 func (t *TUI) submitInput(line string) bool { return t.engine.SubmitInput(line) }
 
 func (t *TUI) interrupt() bool { return t.engine.Interrupt() }
+
+func (t *TUI) newConversation() bool { return t.engine.NewConversation() }
+
+func (t *TUI) clearRecords() bool { return t.engine.ClearRecords() }
+
+func (t *TUI) startGoal(objective string) error { return t.engine.StartGoal(objective) }
 
 // openResume 拉取可恢复会话列表并打开弹框（空列表不打开）。
 func (t *TUI) openResume() {

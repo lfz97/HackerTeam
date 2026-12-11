@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 // setRunning 直接设置运行状态，仅供测试模拟忙碌态。
@@ -74,5 +76,48 @@ func TestNewConversationRejectedWhileRunning(t *testing.T) {
 	}
 	if got := noticeKind(t, e); got != NoticeWarning {
 		t.Fatalf("notice kind=%q, want %q", got, NoticeWarning)
+	}
+}
+
+func TestInterruptCancelsTurnContext(t *testing.T) {
+	e := GetEngineService("test")
+	e.setRunning(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.setRunCancel(cancel)
+
+	e.Interrupt()
+
+	select {
+	case <-ctx.Done():
+	default:
+		t.Fatal("Interrupt must cancel the turn context")
+	}
+}
+
+func TestShutdownWaitsForInflightTurn(t *testing.T) {
+	e := &Engine{AgentRunner_p: &Agentrunner{Runner: newFakeManagedRunner()}}
+	if !e.beginTurn() {
+		t.Fatal("beginTurn failed on idle engine")
+	}
+	release := make(chan struct{})
+	go func() {
+		defer e.turnWG.Done()
+		<-release
+	}()
+
+	// 50ms 后才放行 turn，Shutdown 必须等到它退出而不是提前关闭运行时
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		close(release)
+	}()
+
+	start := time.Now()
+	e.Shutdown()
+	if elapsed := time.Since(start); elapsed < 40*time.Millisecond {
+		t.Fatalf("Shutdown returned in %v, want to wait for in-flight turn", elapsed)
+	}
+	if e.beginTurn() {
+		t.Fatal("new turn must be rejected after shutdown")
 	}
 }

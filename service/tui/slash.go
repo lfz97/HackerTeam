@@ -26,13 +26,13 @@ type slashCmd struct {
 var slashRegistry = []slashCmd{
 	{"/new", "start a new session (clears screen)", false, func(t *TUI, _ string) slashResult {
 		// 引擎侧原子完成清屏、/new 记录与会话重置，避免记录和通知被后续清屏覆盖
-		if t.engine.NewConversation() {
+		if t.newConversation() {
 			t.resetExpand()
 		}
 		return slashResult{handled: true}
 	}},
 	{"/clear", "clear the screen", false, func(t *TUI, _ string) slashResult {
-		if t.engine.ClearRecords() { // running 时拒绝清屏，历史未清则不重置展开态
+		if t.clearRecords() { // running 时拒绝清屏，历史未清则不重置展开态
 			t.resetExpand()
 		}
 		return slashResult{handled: true}
@@ -42,7 +42,7 @@ var slashRegistry = []slashCmd{
 		return slashResult{handled: true}
 	}},
 	{"/goal", "start a goal (usage: /goal <objective>)", true, func(t *TUI, args string) slashResult {
-		if err := t.engine.StartGoal(args); err != nil {
+		if err := t.startGoal(args); err != nil {
 			// handled=true 防止命令泄漏为普通输入，保留输入便于补全或重试
 			return slashResult{handled: true, keepInput: true}
 		}
@@ -50,8 +50,6 @@ var slashRegistry = []slashCmd{
 		return slashResult{handled: true, prompt: args}
 	}},
 	{"/exit", "exit HackerTeam", false, func(t *TUI, _ string) slashResult {
-		// 不加运行态守卫，确保长任务运行中 /exit 仍能释放 MCP 与 PTY 子进程
-		t.engine.Shutdown()
 		return slashResult{cmd: tea.Quit, handled: true}
 	}},
 }

@@ -136,7 +136,7 @@ func TestFullWidthRendering(t *testing.T) {
 		t.Errorf("wide fenced renderBody did not expand beyond 180 cols (max width=%d)", maxBodyW)
 	}
 
-	out := toolView("read_file", []byte(`{"path":"x.go"}`), `{"content":`+`"`+strings.ReplaceAll(longCodeLine, `"`, `\"`)+`"}`, fullW)
+	out := testRenderer(nil).toolView("read_file", []byte(`{"path":"x.go"}`), `{"content":`+`"`+strings.ReplaceAll(longCodeLine, `"`, `\"`)+`"}`, fullW)
 	if strings.Contains(ansi.Strip(out), "…") {
 		t.Errorf("203-col code line should not truncate at w=%d:\n%s", fullW, ansi.Strip(out))
 	}

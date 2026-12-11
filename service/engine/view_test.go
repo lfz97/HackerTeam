@@ -176,8 +176,7 @@ func viewMarkerMessage() model.Message {
 
 func TestEmitChoiceDropsViewMarkerMessage(t *testing.T) {
 	e := newDirectSubmitEngine(newFakeManagedRunner())
-	e.AgentRunner_p.Stream = true
-	e.config.replace(&config.Config{Model: config.Model{ShowReasoning: true}})
+	e.config.replace(&config.Config{Model: config.Model{ShowReasoning: true, Stream: true}})
 
 	e.emitChoice(model.Choice{Index: 0, Message: viewMarkerMessage()}, false)
 

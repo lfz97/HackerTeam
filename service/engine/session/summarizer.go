@@ -57,14 +57,11 @@ func NewSummarizerWithThreshold(m config.Model, sink summarySink, thresholdPerce
 }
 
 func newSummarizerModel(m config.Model) model.Model {
-	switch m.APIType {
-	case "openai":
-		return models.Openai(m)
-	case "anthropic":
-		return models.Anthropic(m)
-	default:
+	mdl, err := models.New(m)
+	if err != nil {
 		return nil
 	}
+	return mdl
 }
 
 func summarizerOptions(sink summarySink, thresholdPercent float64) []summary.Option {

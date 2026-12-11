@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -52,6 +53,11 @@ func (m *Manager) startCmdWithPipe(id string) error {
 	if job.status != StatusPending {
 		return errors.New("job not in pending status")
 	}
+	if !m.tryAddWorker() {
+		job.status = StatusFailed
+		job.errStr = "manager closed"
+		return errors.New("manager closed")
+	}
 	cmd := buildCmd(job.SubmitOptions)
 	// 使用非 *os.File writer 让 cmd.Wait 等待拷贝 goroutine 完成，避免 StdoutPipe 提前关闭丢输出
 	cmd.Stdout = lockedWriter{mu: &job.mu, buf: &job.stdoutBuf}
@@ -60,12 +66,15 @@ func (m *Manager) startCmdWithPipe(id string) error {
 	cmd.WaitDelay = pipeWaitDelay
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		m.wg.Done()
 		job.status = StatusFailed
 		job.errStr = err.Error()
 		return err
 	}
 	job.stdin = stdin
 	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
+		m.wg.Done()
 		job.status = StatusFailed
 		job.errStr = err.Error()
 		return err
@@ -75,6 +84,7 @@ func (m *Manager) startCmdWithPipe(id string) error {
 	job.status = StatusRunning
 	job.startedAt = time.Now()
 	go func() {
+		defer m.wg.Done()
 		err := cmd.Wait()
 		// ErrWaitDelay 仅表示管道未按时 EOF，不代表进程非零退出，按成功处理
 		if errors.Is(err, exec.ErrWaitDelay) {
@@ -111,10 +121,16 @@ func (m *Manager) startCmdWithPty(id string) error {
 	if job.status != StatusPending {
 		return errors.New("job not in pending status")
 	}
+	if !m.tryAddWorker() {
+		job.status = StatusFailed
+		job.errStr = "manager closed"
+		return errors.New("manager closed")
+	}
 	cmd := buildCmd(job.SubmitOptions)
 	// Unix 下用 PTY 替代普通管道，避免 ssh/sudo 等直接写 /dev/tty 破坏 TUI
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
+		m.wg.Done()
 		job.status = StatusFailed
 		job.errStr = err.Error()
 		return err
@@ -135,6 +151,7 @@ func (m *Manager) startCmdWithPty(id string) error {
 	}()
 
 	go func() {
+		defer m.wg.Done()
 		err := cmd.Wait()
 		// 等待输出拷贝完成后再更新状态；超时未 EOF 时关闭 ptmx 防止后台子进程挂死
 		select {
@@ -293,6 +310,45 @@ func (m *Manager) Kill(id string) error {
 	}
 	job.mu.Lock()
 	defer job.mu.Unlock()
+	return killJobLocked(job)
+}
+
+// Close 终止所有运行中的后台任务、清空作业表并等待收尾协程退出。
+func (m *Manager) Close() error {
+	m.mu.Lock()
+	m.closed = true
+	jobs := make([]*Job, 0, len(m.jobs))
+	for _, job := range m.jobs {
+		jobs = append(jobs, job)
+	}
+	m.jobs = map[string]*Job{}
+	m.mu.Unlock()
+
+	var errs []error
+	for _, job := range jobs {
+		job.mu.Lock()
+		if job.status == StatusRunning {
+			if err := killJobLocked(job); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				errs = append(errs, err)
+			}
+		}
+		job.mu.Unlock()
+	}
+	m.wg.Wait()
+	return errors.Join(errs...)
+}
+
+func (m *Manager) tryAddWorker() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.closed {
+		return false
+	}
+	m.wg.Add(1)
+	return true
+}
+
+func killJobLocked(job *Job) error {
 	if job.cmd == nil || job.cmd.Process == nil {
 		return errors.New("process not available")
 	}
@@ -300,7 +356,10 @@ func (m *Manager) Kill(id string) error {
 		return err
 	}
 	if job.ptmx != nil {
-		job.ptmx.Close()
+		_ = job.ptmx.Close()
+	}
+	if job.stdin != nil {
+		_ = job.stdin.Close()
 	}
 	job.status = StatusKilled
 	job.endedAt = time.Now()

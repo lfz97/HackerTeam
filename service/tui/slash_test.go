@@ -11,13 +11,12 @@ import (
 // recordingView 记录斜杠命令与输入提交调用以供断言。
 type recordingView struct {
 	fakeView
-	shutdown, newConv, clear int
-	submitted                string
-	goalObjective            string
-	goalErr                  error
+	newConv, clear int
+	submitted      string
+	goalObjective  string
+	goalErr        error
 }
 
-func (r *recordingView) Shutdown()             { r.shutdown++ }
 func (r *recordingView) NewConversation() bool { r.newConv++; return true }
 func (r *recordingView) ClearRecords() bool    { r.clear++; return true }
 func (r *recordingView) SubmitInput(line string) bool {
@@ -166,9 +165,6 @@ func TestDispatchSlash(t *testing.T) {
 
 	if res := tt.dispatchSlash("/exit"); !res.handled || res.cmd == nil {
 		t.Errorf("/exit handled=%v cmd=%v, want true/non-nil(tea.Quit)", res.handled, res.cmd)
-	}
-	if e.shutdown != 1 {
-		t.Errorf("Shutdown calls=%d, want 1", e.shutdown)
 	}
 
 	res := tt.dispatchSlash("/goal investigate 10.0.0.1")

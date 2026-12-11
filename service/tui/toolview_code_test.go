@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-
-	tools "HackerTeam/service/engine/tools"
 )
 
 func TestLexerFor(t *testing.T) {
@@ -98,11 +96,11 @@ func TestCodeBlockLines(t *testing.T) {
 }
 
 func TestToolViewWriteFileArgsContentHighlighted(t *testing.T) {
-	withMappers(t, map[string]*tools.ParamMapper{
+	r := testRenderer(map[string]*ToolMapper{
 		"write_file": {Name: "write_file", In: []string{"path", "content"}, Out: []string{"wrote"}},
 	})
 	args := []byte(`{"path":"x.go","content":"func main() {\n\treturn 42\n}\n"}`)
-	out := toolView("write_file", args, `{"wrote":"44"}`, 120)
+	out := r.toolView("write_file", args, `{"wrote":"44"}`, 120)
 	flat := ansi.Strip(out)
 	if !strings.Contains(flat, "func main()") || !strings.Contains(flat, "return 42") {
 		t.Errorf("args-side content should be rendered as code block:\n%s", flat)
@@ -210,12 +208,12 @@ func TestRenderDiffBlockTruncationCountsContent(t *testing.T) {
 }
 
 func TestToolViewWriteFileResultContent(t *testing.T) {
-	withMappers(t, map[string]*tools.ParamMapper{
+	r := testRenderer(map[string]*ToolMapper{
 		"write_file": {Name: "write_file", In: []string{"path"}, Out: []string{"wrote"}},
 	})
 	args := []byte(`{"path":"x.py","content":"print(1)\nprint(2)\n"}`)
 	result := `{"wrote":"20"}`
-	out := toolView("write_file", args, result, 120)
+	out := r.toolView("write_file", args, result, 120)
 	flat := ansi.Strip(out)
 	if !strings.Contains(flat, "print(1)") || !strings.Contains(flat, "print(2)") {
 		t.Errorf("arg content not rendered as code block:\n%s", flat)
@@ -229,10 +227,10 @@ func TestToolViewWriteFileResultContent(t *testing.T) {
 }
 
 func TestToolViewBodySectionLines(t *testing.T) {
-	withMappers(t, map[string]*tools.ParamMapper{
+	r := testRenderer(map[string]*ToolMapper{
 		"list_dir": {Name: "list_dir", In: []string{"path"}, Out: []string{"files"}},
 	})
-	out := toolView("list_dir", []byte(`{"path":"/tmp"}`), `{"files":"/home/x"}`, 120)
+	out := r.toolView("list_dir", []byte(`{"path":"/tmp"}`), `{"files":"/home/x"}`, 120)
 	lines := strings.Split(out, "\n")
 	if strings.HasPrefix(ansi.Strip(lines[0]), "│") {
 		t.Errorf("header should not carry section line: %q", lines[0])
@@ -252,11 +250,11 @@ func TestToolViewBodySectionLines(t *testing.T) {
 }
 
 func TestToolViewReadFileContent(t *testing.T) {
-	withMappers(t, map[string]*tools.ParamMapper{
+	r := testRenderer(map[string]*ToolMapper{
 		"read_file": {Name: "read_file", In: []string{"path"}, Out: []string{"length"}},
 	})
 	result := `{"length":28,"content":"func main() {\n\treturn 42\n}\n"}`
-	out := toolView("read_file", []byte(`{"path":"x.go","bytes":1024}`), result, 120)
+	out := r.toolView("read_file", []byte(`{"path":"x.go","bytes":1024}`), result, 120)
 	flat := ansi.Strip(out)
 	if !strings.Contains(flat, "func main()") || !strings.Contains(flat, "return 42") {
 		t.Errorf("read content not rendered as code block:\n%s", flat)
@@ -270,11 +268,11 @@ func TestToolViewReadFileContent(t *testing.T) {
 }
 
 func TestToolViewReadFileLineModeStartLine(t *testing.T) {
-	withMappers(t, map[string]*tools.ParamMapper{
+	r := testRenderer(map[string]*ToolMapper{
 		"read_file": {Name: "read_file", In: []string{"path", "start_line", "limit"}, Out: []string{"start_line", "end_line", "total_lines"}},
 	})
 	result := `{"start_line":"10","end_line":"12","total_lines":"50","content":"10 | package main\n11 | \n12 | func main() {}\n"}`
-	out := toolView("read_file", []byte(`{"path":"x.go","start_line":10,"limit":3}`), result, 120)
+	out := r.toolView("read_file", []byte(`{"path":"x.go","start_line":10,"limit":3}`), result, 120)
 	if !strings.Contains(out, "\x1b[38;2;") {
 		t.Errorf("read_file: expected ANSI syntax highlighting:\n%q", out)
 	}

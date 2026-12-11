@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"time"
 
 	"trpc.group/trpc-go/trpc-agent-go/agent"
 	"trpc.group/trpc-go/trpc-agent-go/model"
@@ -51,15 +50,11 @@ func (e *Engine) afterTaskRunGuard(ctx context.Context, args *model.AfterModelAr
 		return nil, nil
 	}
 	e.discardTrailingDeltas()
-	e.setNotice(NoticeWarning, taskRunWaitingNotice)
+	e.setNoticeWithSource(NoticeWarning, NoticeSourceTaskRun, taskRunWaitingNotice)
 	return res, nil
 }
 
-// clearTaskRunNotice 仅清除本守卫设置的等待中提示，避免误清其它系统通知（如 NoticeCancelled）。
+// clearTaskRunNotice 仅清除本守卫设置的等待中提示，避免误清其它来源通知。
 func (e *Engine) clearTaskRunNotice() {
-	e.mu.Lock()
-	if e.notice.Kind == NoticeWarning && e.notice.Text == taskRunWaitingNotice {
-		e.notice = notice{Kind: NoticeNone, SetAt: time.Now()}
-	}
-	e.mu.Unlock()
+	e.clearNoticeBySource(NoticeSourceTaskRun)
 }

@@ -106,23 +106,23 @@ func thinkingExpandedHeader() string {
 // toolBlock 根据展开状态渲染工具调用块。
 func (t *TUI) toolBlock(entry *wireToolCall, result string, id string, w int) string {
 	if !t.expand.expanded(id) {
-		return msgIndent.Render(toolCollapsedView(entry.name, []byte(entry.args), result, w))
+		return msgIndent.Render(t.toolRender.toolCollapsedView(entry.name, []byte(entry.args), result, w))
 	}
-	return msgIndent.Render(toolView(entry.name, []byte(entry.args), result, w))
+	return msgIndent.Render(t.toolRender.toolView(entry.name, []byte(entry.args), result, w))
 }
 
 // toolCollapsedView 渲染单行折叠态工具摘要（不展示结果对错图标，避免纯文本误判）。
-func toolCollapsedView(name string, args []byte, result string, w int) string {
+func (r *toolRenderer) toolCollapsedView(name string, args []byte, result string, w int) string {
 	head := toolHeader(name, false, w-msgIndentW)
 	budget := min(argSummaryMaxRunes, w-msgIndentW-2-ansi.StringWidth(head))
-	if s := toolArgSummary(name, args, result, budget); s != "" {
+	if s := r.toolArgSummary(name, args, result, budget); s != "" {
 		head += "  " + colorText(cFgMostSubtle, s)
 	}
 	return head
 }
 
 // toolArgSummary 按路径、任务摘要或首个参数生成不超过预算宽度的单行摘要。
-func toolArgSummary(name string, args []byte, result string, budget int) string {
+func (r *toolRenderer) toolArgSummary(name string, args []byte, result string, budget int) string {
 	if budget <= 0 {
 		return ""
 	}
@@ -137,9 +137,9 @@ func toolArgSummary(name string, args []byte, result string, budget int) string 
 		return ansi.Truncate(startTaskRunSummary(obj, result), budget, "…")
 	}
 	skip := codeArgFields[name] // 代码正文字段不进摘要
-	for _, r := range argRows(name, args) {
-		if r.key != skip {
-			return ansi.Truncate(compactLine(r.val), budget, "…")
+	for _, row := range r.argRows(name, args) {
+		if row.key != skip {
+			return ansi.Truncate(compactLine(row.val), budget, "…")
 		}
 	}
 	return ""

@@ -11,7 +11,6 @@ import (
 
 	"HackerTeam/service/engine/config"
 	engtaskrun "HackerTeam/service/engine/taskrun"
-	"HackerTeam/service/engine/tools"
 	"trpc.group/trpc-go/trpc-agent-go/agent"
 	"trpc.group/trpc-go/trpc-agent-go/agent/taskrun"
 	"trpc.group/trpc-go/trpc-agent-go/model"
@@ -208,31 +207,6 @@ func TestModelCallbacksGuardWaitNudgeAndDeltaCleanup(t *testing.T) {
 	}
 	if req.Messages[2].Role != model.RoleUser || !strings.Contains(req.Messages[2].Content, "[TASKRUN]") || !strings.Contains(req.Messages[2].Content, "found flag{ok}") {
 		t.Fatalf("nudge message=%+v, want [TASKRUN] completion summary", req.Messages[2])
-	}
-}
-
-func TestTaskRunParamMapperCoversWrappedFields(t *testing.T) {
-	mappers := tools.GetParamMapper()
-	if mappers == nil {
-		t.Fatal("GetParamMapper returned nil")
-	}
-	byName := make(map[string]*tools.ParamMapper, len(*mappers))
-	for _, m := range *mappers {
-		byName[m.Name] = m
-	}
-
-	waitMapper := byName["wait_task_run"]
-	if waitMapper == nil {
-		t.Fatal("wait_task_run param mapper missing")
-	}
-	outSet := strings.Join(waitMapper.Out, ",")
-	for _, field := range []string{"elapsed", "note", "status", "summary"} {
-		if !strings.Contains(outSet, field) {
-			t.Errorf("wait_task_run Out missing %q: %v", field, waitMapper.Out)
-		}
-	}
-	if byName["read_task_run_transcript"] == nil {
-		t.Fatal("read_task_run_transcript param mapper missing")
 	}
 }
 
